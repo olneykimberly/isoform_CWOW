@@ -5,7 +5,6 @@
 # All 10 disease contrasts from one adjusted model; separate TDP43 model.
 # Requires data.table, DRIMSeq, BiocParallel, and the completed DTE filter snapshot.
 # FIX v2: dmDSdata() requires base data.frame, not data.table.
-# IMPORTANT: this script has not been executed on the user's HPC installation.
 
 # ----------------------------- EDIT SETTINGS -----------------------------
 DTE_ROOT <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/results/DTE_Oarfish_IsoMatchMerge'
@@ -31,6 +30,15 @@ MIN_ISOFORM_TOTAL <- 10L       # across modeled samples
 PRECISION_SEED <- 20261012L
 PRECISION_SUBSET <- 0.1
 PRECISION_WORKERS <- 1L        # serial first: diagnose numerical failures
+# Start in diagnostics-only mode. No fitting or contrast testing is attempted.
+# After inspecting the diagnostics, change to "fit" for the original pipeline.
+RUN_MODE <- 'diagnose'          # 'diagnose' or 'fit'
+DIAG_BATCH_GENES <- 100L       # manageable test batches
+DIAG_MAX_BATCHES <- 15L        # 15 x 100 genes initially; set Inf for all
+DIAG_BISECT_FAILURES <- TRUE  # recursively isolate a failed batch
+DIAG_MAX_BISECT_DEPTH <- 8L
+DIAG_TEST_PRECISION <- TRUE   # FALSE = descriptive count QC only
+DIAG_SEED <- 20261012L
 
 # ------------------------------------------------------------------------
 
@@ -262,6 +270,129 @@ form <- ~0+group+Age_centered+RIN+run_pair+sex
 mm <- model.matrix(form,md)
 if (qr(mm)$rank<ncol(mm)) stop('Rank-deficient disease design')
 log_msg('Disease model samples=',nrow(md),' coefficients=',ncol(mm))
+# ------------------- REPRODUCIBLE PRECISION DIAGNOSTICS --------------------
+# Does NOT alter the filtered count universe or the v3 checkpoints.
+# DRIMSeq's dmPrecision() estimates common precision using an internal subset
+# of genes (reported as 0.1 in DRIMSeq 1.38.0); this is NOT a user-exposed
+# `subset` argument. Tests on small gene batches are screening diagnostics,
+# not a guarantee that a gene caused the full-data precision failure.
+if (!RUN_MODE %in% c('diagnose','fit')) stop('RUN_MODE must be diagnose or fit')
+DIAG_DIR <- file.path(OUT,'precision_diagnostics_v3')
+dir.create(DIAG_DIR,recursive=TRUE,showWarnings=FALSE)
+
+diagnose_counts <- function(wide,md) {
+  log_msg('START descriptive DTU precision diagnostics')
+  sample_ids <- as.character(md$sample_id)
+  stopifnot(all(sample_ids %in% names(wide)))
+  # Summarize each gene without materializing a second full-cohort matrix.
+  gidx <- split(seq_len(nrow(wide)),as.character(wide$gene_id))
+  rows <- vector('list',length(gidx))
+  for (i in seq_along(gidx)) {
+    ix <- gidx[[i]]
+    z <- as.matrix(wide[ix,..sample_ids]);storage.mode(z) <- 'double'
+    totals <- colSums(z)
+    gene_total <- sum(totals)
+    iso_total <- rowSums(z)
+    fractions <- if (gene_total>0) iso_total/gene_total else rep(NA_real_,length(ix))
+    informative <- totals>0
+    nz <- z[,informative,drop=FALSE]
+    # Number of samples with >=2 positive isoforms, where usage is estimable.
+    two_iso <- if (ncol(nz)) sum(colSums(nz>0)>=2L) else 0L
+    rows[[i]] <- data.table(
+      gene_id=names(gidx)[i], n_isoforms=length(ix),
+      gene_total=gene_total, n_samples_positive=sum(informative),
+      n_samples_ge10=sum(totals>=10), n_samples_two_isoforms=two_iso,
+      n_isoforms_total_ge10=sum(iso_total>=10),
+      min_isoform_total=min(iso_total), max_isoform_total=max(iso_total),
+      min_isoform_fraction=min(fractions), max_isoform_fraction=max(fractions),
+      n_zero_isoforms=sum(iso_total==0),
+      n_samples_one_isoform_only=sum(colSums(z>0)==1L),
+      n_samples_zero_gene=sum(totals==0),
+      possible_numerical_risk=(two_iso<10L || any(iso_total==0) ||
+        (gene_total>0 && min(fractions)<0.001))
+    )
+  }
+  tab <- rbindlist(rows)
+  fwrite(tab,file.path(DIAG_DIR,'gene_count_diagnostics.tsv'),sep='\t')
+  summary <- data.table(metric=c('genes','isoforms','samples','genes_flagged_risk',
+     'genes_with_zero_isoform','genes_with_fewer_than_10_two_isoform_samples'),
+     value=c(nrow(tab),nrow(wide),length(sample_ids),sum(tab$possible_numerical_risk),
+       sum(tab$n_zero_isoforms>0),sum(tab$n_samples_two_isoforms<10)))
+  fwrite(summary,file.path(DIAG_DIR,'gene_diagnostic_summary.tsv'),sep='\t')
+  log_msg('Count diagnostics written: ',nrow(tab),' genes; ',sum(tab$possible_numerical_risk),' risk flags')
+  invisible(tab)
+}
+
+diagnose_precision_batches <- function(wide,md,design) {
+  genes <- unique(as.character(wide$gene_id))
+  # Stable order independent of data.table row order.
+  genes <- sort(genes)
+  groups <- split(genes,ceiling(seq_along(genes)/DIAG_BATCH_GENES))
+  if (is.finite(DIAG_MAX_BATCHES)) groups <- head(groups,as.integer(DIAG_MAX_BATCHES))
+  log_msg('Precision screening: ',length(groups),' batches; batch size=',DIAG_BATCH_GENES)
+  sample_ids <- as.character(md$sample_id)
+  attempts <- list()
+  failures <- list()
+  counter <- 0L
+  test_batch <- function(g, batch_id, depth=0L) {
+    counter <<- counter+1L
+    attempt <- counter
+    tic <- proc.time()[['elapsed']]
+    status <- 'OK'; errmsg <- ''; warnings <- character()
+    tryCatch(withCallingHandlers({
+      sel <- wide[gene_id %in% g,c('gene_id','feature_id',sample_ids),with=FALSE]
+      x <- as.data.frame(sel)
+      stopifnot(identical(class(x),'data.frame'))
+      ds <- DRIMSeq::dmDSdata(counts=x,
+                 samples=data.frame(sample_id=sample_ids,stringsAsFactors=FALSE))
+      set.seed(DIAG_SEED + attempt)
+      invisible(DRIMSeq::dmPrecision(ds,design=design,
+                                    BPPARAM=BiocParallel::SerialParam()))
+    },warning=function(w) {
+      warnings <<- c(warnings,conditionMessage(w))
+      invokeRestart('muffleWarning')
+    }),error=function(e) {
+      status <<- 'ERROR';errmsg <<- conditionMessage(e)
+    })
+    attempts[[length(attempts)+1L]] <<- data.table(
+      attempt=attempt,batch=batch_id,depth=depth,n_genes=length(g),
+      first_gene=g[1],last_gene=tail(g,1),status=status,
+      elapsed_s=round(proc.time()[['elapsed']]-tic,1),
+      error=errmsg,warnings=paste(unique(warnings),collapse=' | '))
+    if (status=='ERROR') {
+      failures[[length(failures)+1L]] <<- data.table(
+        batch=batch_id,depth=depth,gene_id=g,error=errmsg)
+      log_msg('DIAGNOSTIC FAILED: batch=',batch_id,' depth=',depth,
+              ' n_genes=',length(g),' error=',substr(errmsg,1,250))
+      if (DIAG_BISECT_FAILURES && length(g)>1L && depth<DIAG_MAX_BISECT_DEPTH) {
+        half <- length(g)%/%2L
+        test_batch(g[seq_len(half)],batch_id,depth+1L)
+        test_batch(g[(half+1L):length(g)],batch_id,depth+1L)
+      }
+    } else log_msg('DIAGNOSTIC OK: batch=',batch_id,' depth=',depth,
+                    ' n_genes=',length(g))
+    fwrite(rbindlist(attempts,fill=TRUE),
+           file.path(DIAG_DIR,'precision_batch_attempts.tsv'),sep='\t')
+    if (length(failures)) fwrite(rbindlist(failures,fill=TRUE),
+           file.path(DIAG_DIR,'precision_failed_batch_gene_members.tsv'),sep='\t')
+    invisible(status)
+  }
+  for (i in seq_along(groups)) test_batch(groups[[i]],as.character(i))
+  log_msg('Precision screening completed. Failed batches are CANDIDATES, not proven causal genes.')
+}
+
+if (RUN_MODE=='diagnose') {
+  diagnose_counts(wide,md)
+  if (DIAG_TEST_PRECISION) diagnose_precision_batches(wide,md,mm)
+  writeLines(c('DIAGNOSTIC-ONLY RUN: original v3 count/filter/constructed checkpoints were preserved.',
+    'Review gene_count_diagnostics.tsv and precision_batch_attempts.tsv.',
+    'Batch failures do not prove individual genes cause the full-cohort failure.',
+    'DRIMSeq internally subsamples genes for common precision estimation.',
+    'Do not remove genes or increase filters based solely on these flags.',
+    'Switch RUN_MODE to fit only after reviewing diagnostic findings.'),
+    file.path(DIAG_DIR,'README_diagnostics.txt'))
+  log_msg('DIAGNOSTIC MODE COMPLETE; outputs=',DIAG_DIR)
+} else {
 # DRIMSeq does not need DESeq2 size factors: it models within-gene proportions.
 fit_model <- function(wide,meta,design,path,label) {
   if (file.exists(path)) {
@@ -311,9 +442,8 @@ fit_model <- function(wide,meta,design,path,label) {
     d <- tryCatch(timed(paste0('Estimate ',label,' precision'),
       DRIMSeq::dmPrecision(d,design=design, BPPARAM=serial_bp)),error=function(e) {
         log_msg('PRECISION ERROR: ',conditionMessage(e))
-        stop('Precision failed after DTU filtering. Inspect diagnostic counts and warnings. ',
-             'Try MIN_GENE_TOTAL=100 or 250 and remove v3 checkpoints before rerun. Error: ',
-             conditionMessage(e))
+        stop('Precision failed; run RUN_MODE=diagnose and inspect precision_diagnostics_v3. ',
+             'Do not delete v3 checkpoints. Error: ',conditionMessage(e))
       })
     timed(paste0('Save precision ',label,' dmDS'),
           atomic_rds(d,precision_path))
@@ -422,3 +552,5 @@ writeLines(c('DRIMSeq differential transcript usage (within-gene transcript prop
              'Partial-cohort results are preliminary. DRIMSeq requires independent validation.'),
            file.path(OUT,'DTU_ANALYSIS_README.txt'))
 log_msg('ALL COMPLETE; output=',OUT)
+
+} # end RUN_MODE fit branch
