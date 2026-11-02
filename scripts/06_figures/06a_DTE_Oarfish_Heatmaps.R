@@ -259,17 +259,33 @@ if (MAKE_SAMPLE_EXPRESSION_HEATMAPS && length(selected_by_comp)) {
       if (length(ids)<nrow(z))
         warning(nrow(z)-length(ids)," selected transcripts missing from fitted model: ",nm)
       # Pull only the required rows and columns.
-      subdds <- dds[ids,samples,drop=FALSE]
-      norm <- as.matrix(counts(subdds,normalized=TRUE))
-      logexpr <- log2(norm+1)
-      # Row Z-score within this pairwise comparison (not across all groups).
+      subdds <- dds[ids, samples, drop=FALSE]
+      norm <- as.matrix(counts(subdds, normalized=TRUE))
+      # Explicitly restore IDs from the indexed DESeq2 object; this is robust
+      # to operations (notably pmax/pmin) that can drop matrix dimnames.
+      if (!identical(dim(norm), c(length(ids), length(samples)))) {
+        stop("Unexpected normalized count matrix dimensions for ", nm)
+      }
+      dimnames(norm) <- list(ids, samples)
+      logexpr <- log2(norm + 1)
       row_mu <- rowMeans(logexpr)
-      row_sd <- apply(logexpr,1,sd)
-      row_sd[!is.finite(row_sd)|row_sd==0] <- 1
-      scaled <- sweep(sweep(logexpr,1,row_mu,"-"),1,row_sd,"/")
-      scaled <- pmax(-2.5,pmin(2.5,scaled))
-      long <- as.data.table(as.table(scaled))
-      setnames(long,c("transcript_id","sample_id","z_score"))
+      row_sd <- apply(logexpr, 1, sd)
+      row_sd[!is.finite(row_sd) | row_sd == 0] <- 1
+      scaled <- sweep(sweep(logexpr, 1, row_mu, "-"), 1, row_sd, "/")
+      # Clip without pmax/pmin, which may strip dimnames on some R versions.
+      scaled[scaled < -2.5] <- -2.5
+      scaled[scaled >  2.5] <-  2.5
+      dimnames(scaled) <- list(ids, samples)
+      # Build long-format table directly using explicit row/column identifiers.
+      # R matrices are column-major: each sample contributes all transcript rows.
+      long <- data.table(
+        transcript_id = rep(ids, times=length(samples)),
+        sample_id = rep(samples, each=length(ids)),
+        z_score = as.vector(scaled)
+      )
+      if (nrow(long) != length(ids) * length(samples)) {
+        stop("Unexpected long-format row count for ", nm)
+      }
       labels <- z[,.(transcript_id,plot_label)]
       long <- merge(long,labels,by="transcript_id",sort=FALSE)
       long <- merge(long,sample_md[,.(sample_id,group)],by="sample_id",sort=FALSE)

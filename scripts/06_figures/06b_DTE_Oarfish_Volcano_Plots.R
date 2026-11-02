@@ -123,7 +123,9 @@ select_labels <- function(d) {
                                                       collapse="; ")),by=transcript_id]
   selected <- merge(z,reasons,by="transcript_id",sort=FALSE)
   selected[,direction:=ifelse(log2FoldChange>0,"Upregulated","Downregulated")]
-  setorder(selected,direction,padj,-abs(log2FoldChange),transcript_id)
+  selected[, abs_log2FC_sort := abs(log2FoldChange)]
+  setorder(selected, direction, padj, -abs_log2FC_sort, transcript_id)
+  selected[, abs_log2FC_sort := NULL]
   selected
 }
 
