@@ -175,7 +175,7 @@ p_group <- ggplot(group_counts, aes(group, N, fill = group)) +
        title = "Long-read cohort by group") +
   theme_cwow() + theme(legend.position = "none")
 print(p_group)
-save_plot(p_group, "samples_by_group", width = 3, height = 2.3)
+save_plot(p_group, "samples_by_group", width = 3.2, height = 2.3)
 
 # 7. PLOT: SEX COUNTS ---------------------------------------------
 p_sex <- ggplot(sex_counts, aes(group, N, fill = Sex)) +
@@ -192,7 +192,7 @@ p_sex <- ggplot(sex_counts, aes(group, N, fill = Sex)) +
        title = "Sex by group") +
   theme_cwow()
 print(p_sex)
-save_plot(p_sex, "samples_by_group_and_sex", width = 3, height = 2.5)
+save_plot(p_sex, "samples_by_group_and_sex", width = 3.2, height = 2.5)
 
 # 8. PLOT: PERCENTAGE BY SEX --------------------------------------
 p_sex_percent <- ggplot(sex_counts, aes(group, Percent, fill = Sex)) +
@@ -208,7 +208,7 @@ p_sex_percent <- ggplot(sex_counts, aes(group, Percent, fill = Sex)) +
        title = "Sex composition by group") +
   theme_cwow()
 print(p_sex_percent)
-save_plot(p_sex_percent, "sex_percent_by_group", width = 3, height = 2.5)
+save_plot(p_sex_percent, "sex_percent_by_group", width = 3.2, height = 2.5)
 
 # 9. MANUSCRIPT DESCRIPTION AND FINAL VALIDATION ------------------
 n_group <- setNames(group_counts$N, as.character(group_counts$group))
@@ -451,7 +451,7 @@ p_rin <- make_group_boxplot(rin_plot_data, y = "RIN",
                             title = "RNA integrity by group")
 
 print(p_rin)
-save_plot(p_rin, "RIN_by_group", width = 3, height = 2.3)
+save_plot(p_rin, "RIN_by_group", width = 3.2, height = 2.3)
 cat("RIN figure, summary, and matching audits saved to: ", output_dir, "\n")
 
 # 11. FINAL-COHORT RIN SUMMARY (OVERALL + BY GROUP) --------------

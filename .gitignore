@@ -37,3 +37,9 @@ scripts/isomatch_outputs/01_sorted_gtfs_status/*
 scripts/Kinnex_PacBio_Project/logs/*
 scripts/Kinnex_PacBio_Project/logs*
 results/*
+scripts/01b_isomatch_merge/logs/*
+scripts/01b_isomatch_merge/logs/*
+scripts/01b_isomatch_merge/*
+scripts/SQANTI3_with_sr_completion_check/SQANTI3_with_sr_all_samples.tsv
+.gitignore
+.gitignore

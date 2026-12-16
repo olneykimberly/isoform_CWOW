@@ -96,7 +96,7 @@ save_table <- function(x, name) fwrite(x, file.path(OUT, name), sep='\t', na='NA
 
 # Display names for SQANTI3 quality metrics
 QUALITY_LABELS <- c(
-  canonical_splice           = 'Canonical splice junctions',
+  canonical_splice           = 'Canonical junctions (multi-exonic)',
   SR_all_junctions_supported = 'All junctions short-read supported',
   CAGE_peak_support          = 'Within CAGE peak',
   polyA_evidence             = 'PolyA motif detected',
@@ -200,8 +200,10 @@ summarize_sample <- function(path, id) {
       q[['canonical_splice']] <- if(all(is.na(numeric_v))) mean(!truthy(v),na.rm=TRUE)
                                  else mean(numeric_v==0,na.rm=TRUE)
     } else if(junction=='all_canonical') {
-      # SQANTI3 codes this column as 'canonical' / 'non_canonical'.
-      q[['canonical_splice']] <- mean(tolower(trimws(v))=='canonical',na.rm=TRUE)
+      # SQANTI3 codes this column as 'canonical' / 'non_canonical'; it is
+      # empty for mono-exonic models, which are excluded (no junctions).
+      v <- tolower(trimws(v)); v <- v[!is.na(v) & nzchar(v)]
+      if(length(v)) q[['canonical_splice']] <- mean(v=='canonical')
     } else q[['canonical_splice']] <- mean(truthy(v),na.rm=TRUE)
   }
   if(!is.na(sr_cov)) {
@@ -225,8 +227,11 @@ summarize_sample <- function(path, id) {
 
 cache_file <- file.path(OUT,'premerge_sample_summaries.rds')
 cache <- if(REUSE_CACHE && file.exists(cache_file)) readRDS(cache_file) else NULL
+# Bump CACHE_VERSION whenever summarize_sample() changes, to force a re-read.
+CACHE_VERSION <- 2L
 index_key <- function(x) paste(x$sample_id, x$path, x$mtime, sep='|')
-cache_valid <- !is.null(cache) && identical(index_key(cache$index), index_key(index))
+cache_valid <- !is.null(cache) && identical(cache$version, CACHE_VERSION) &&
+  identical(index_key(cache$index), index_key(index))
 if(cache_valid) {
   message('Using cached per-sample summaries: ',cache_file)
   parts <- cache$parts
@@ -236,7 +241,7 @@ if(cache_valid) {
     parts[[i]] <- summarize_sample(index$path[i], index$sample_id[i])
     if(i %% 20L == 0L || i==nrow(index)) message('Processed ',i,'/',nrow(index),' samples')
   }
-  saveRDS(list(index=index, parts=parts), cache_file)
+  saveRDS(list(version=CACHE_VERSION, index=index, parts=parts), cache_file)
 }
 collect <- function(name) rbindlist(lapply(parts, `[[`, name), fill=TRUE)
 
@@ -299,7 +304,7 @@ p <- ggplot(group_cat,aes(group,transcripts,fill=category))+
   scale_y_continuous(labels=percent_format(accuracy=1),expand=expansion(mult=c(0,.02)))+
   labs(title='Structural categories by group',
        x=NULL,y='Transcript models (%)')+
-  theme_cwow(legend_position='right')
+  theme_cwow(legend_position='right')+theme_rotate_x()
 save_plot(p,'group_category_composition',width=3.2,height=2.3)
 
 # Group absolute counts (unequal group sizes are NOT normalized).
@@ -309,7 +314,7 @@ p <- ggplot(group_cat,aes(group,transcripts,fill=category))+
   scale_y_continuous(labels=label_comma(),expand=expansion(mult=c(0,.03)))+
   labs(title='Transcript observations by group',
        x=NULL,y='Rescued transcript observations')+
-  theme_cwow(legend_position='right')
+  theme_cwow(legend_position='right')+theme_rotate_x()
 save_plot(p,'group_category_counts',width=3.2,height=2.3)
 
 # Whole-cohort structural composition, count vs FL support.
@@ -383,7 +388,7 @@ if(any(is.finite(group_cat$FL_support)) && sum(group_cat$FL_support,na.rm=TRUE)>
     scale_y_continuous(labels=percent_format(accuracy=1),expand=expansion(mult=c(0,.02)))+
     labs(title='FL-read support by group',
          x=NULL,y='FL-read support (%)')+
-    theme_cwow(legend_position='right')
+    theme_cwow(legend_position='right')+theme_rotate_x()
   save_plot(p,'group_category_composition_FL_weighted',width=3.2,height=2.3)
 }
 

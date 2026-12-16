@@ -108,7 +108,8 @@ category_colors <- c(
 )
 
 scale_fill_category <- function(name = "Structural category", ...) {
-  scale_fill_manual(values = category_colors, limits = category_levels,
+  # Legend shows only categories present in the data, in standard order
+  scale_fill_manual(values = category_colors, breaks = category_levels,
                     drop = TRUE, name = name, ...)
 }
 
@@ -215,7 +216,8 @@ make_group_boxplot <- function(data, y, y_label, facet = NULL, ncol = NULL,
     theme_cwow() +
     theme(legend.position = "none")
   if (!is.null(facet)) {
-    p <- p + facet_wrap(facet, scales = "free_y", ncol = ncol)
+    p <- p + facet_wrap(facet, scales = "free_y", ncol = ncol,
+                        labeller = label_wrap_gen(width = 22))
   }
   p
 }

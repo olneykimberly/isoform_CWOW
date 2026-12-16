@@ -366,7 +366,7 @@ p_dot <- ggplot(
 print(p_dot)
 
 save_plot(p_dot, "TDP43_positive_percentage_by_group",
-          width = 3, height = 2.3)
+          width = 3.2, height = 2.3)
 
 # ------------------------------------------------------------
 # 8. PLOT: STACKED BAR PLOT OF TDP-43 STATUS
@@ -427,7 +427,7 @@ p_bar <- ggplot(
 
 print(p_bar)
 
-save_plot(p_bar, "TDP43_counts_by_group", width = 3, height = 2.3)
+save_plot(p_bar, "TDP43_counts_by_group", width = 3.2, height = 2.3)
 
 # ------------------------------------------------------------
 # 9. COMPLETE
