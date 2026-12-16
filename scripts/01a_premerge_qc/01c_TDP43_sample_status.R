@@ -1,11 +1,12 @@
 
 # ============================================================
 # TDP-43 STATUS BY NEUROPATHOLOGICAL GROUP
-# Final 274-individual PacBio Kinnex cohort
+# Final 276-individual PacBio Kinnex cohort
+# (all samples processed with SQANTI3 + short-read support, "with_sr")
 #
 # Outputs:
-#   - TDP-43 positivity dot plot (PDF and PNG)
-#   - TDP-43 status stacked bar plot (PDF and PNG)
+#   - TDP-43 positivity dot plot (small PDF panel)
+#   - TDP-43 status stacked bar plot (small PDF panel)
 #   - Group summary table (CSV)
 #   - Sample-level TDP-43 metadata (CSV)
 #
@@ -20,27 +21,24 @@ library(scales)
 # 1. INPUT AND OUTPUT PATHS
 # ------------------------------------------------------------
 
-PROJECT <- "/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts"
+ROOT <- "/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW"
 
-BASE <- file.path("/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/results/isomatch_outputs")
+PROJECT <- file.path(ROOT, "scripts")
 
 METADATA_FILE <- file.path(
   PROJECT,
   "CWOW_full_long_read_cohort_n276.csv"
 )
 
-COUNT_FILE <- file.path(
-  BASE,
-  "04_confidence_filter_rescuedLR_274",
-  "moderate",
-  "CWOW_274_rescuedLR.confidence_filtered.counts.tsv.gz"
-)
+# Per-sample SQANTI3 with_sr outputs; used to confirm cohort membership
+SQANTI_DIR <- file.path(PROJECT, "grandcanyon", "results")
+
+EXPECTED_N <- 276L
 
 OUT <- file.path(
-  BASE,
-  "05_DTE_DTU",
-  "DTE_DESeq2",
-  "moderate",
+  ROOT,
+  "results",
+  "cohort_demographics_n276",
   "TDP43_plots"
 )
 
@@ -50,38 +48,22 @@ dir.create(OUT, recursive = TRUE, showWarnings = FALSE)
 # 2. FIGURE SETTINGS
 # ------------------------------------------------------------
 
-# Editable figure titles
-# No automatic figure numbering
+# Shared colors, group labels (Control, AD(AT), LBD(S), LBD(AS), LBD(ATS)),
+# theme_cwow() and save_plot(). Plots are small single-panel PDFs for
+# multi-panel figure assembly: no subtitles, no figure numbers.
+font_size <- 8
+source(file.path(ROOT, "scripts", "cwow_plot_functions.R"))
+text_size <- font_size / ggplot2::.pt   # geom_text size matching font_size
 
-DOT_PLOT_TITLE <- "TDP-43 positivity by neuropathological group"
+# Editable panel titles
+DOT_PLOT_TITLE <- "TDP-43 positivity by group"
+BAR_PLOT_TITLE <- "TDP-43 status by group"
 
-BAR_PLOT_TITLE <- "TDP-43 status by neuropathological group"
+# Group codes in plotting order (CONTROL, AD, LBD_S, LBD_AS, LBD_ATS)
+group_order <- group_levels
 
-# Small subtitle for the stacked bar plot
-BAR_PLOT_SUBTITLE <- paste(
-  "Colored = TDP-43 positive; gray = TDP-43 negative.",
-  "Missing classifications excluded."
-)
-
-# Group colors
-group_colors <- c(
-  CONTROL = "#377EB8",
-  AD_AT   = "#E41A1C",
-  LBD_S   = "#6A3D9A",
-  LBD_AS  = "#9E9AC8",
-  LBD_ATS = "#636363"
-)
-
-group_order <- names(group_colors)
-
-# Display labels for manuscript figures
-group_labels <- c(
-  CONTROL = "CONTROL",
-  AD_AT   = "AD(AT)",
-  LBD_S   = "LBD(S)",
-  LBD_AS  = "LBD(AS)",
-  LBD_ATS = "LBD(ATS)"
-)
+# Color for TDP-43-negative segments
+tdp_negative_color <- "grey88"
 
 # ------------------------------------------------------------
 # 3. READ AND STANDARDIZE METADATA
@@ -127,8 +109,8 @@ meta[, group := gsub(
   toupper(trimws(as.character(group)))
 )]
 
-# Original metadata uses AD; internal plotting code uses AD_AT
-meta[group == "AD", group := "AD_AT"]
+# Accept AD_AT as an alias of the metadata code AD
+meta[group == "AD_AT", group := "AD"]
 
 cat("\nGroups in original metadata:\n")
 print(table(meta$group, useNA = "ifany"))
@@ -138,54 +120,41 @@ if (anyDuplicated(meta$sample_id)) {
 }
 
 # ------------------------------------------------------------
-# 4. MATCH THE FINAL 274 INDIVIDUALS
+# 4. CONFIRM THE FINAL 276 INDIVIDUALS
 # ------------------------------------------------------------
 
-# Read only the count-matrix header
-# Avoid loading the large expression matrix
+# The cohort is the n276 metadata. Every sample must have a
+# SQANTI3 with_sr rescued classification file:
+#   <SQANTI_DIR>/CWOW_NAxxxxx/CWOW_NAxxxxx/rna/isoforms/isoseq/
+#     <sample_id>/<sample_id>.sqanti3_with_sr_rescued_classification.txt
 
-count_header <- names(
-  fread(
-    COUNT_FILE,
-    nrows = 0,
-    check.names = FALSE
-  )
-)
-
-if (
-  length(count_header) < 2L ||
-  count_header[1] != "transcript_id"
-) {
-  stop("Expected transcript_id as the first count column.")
-}
-
-samples <- count_header[-1L]
-
-if (length(samples) != 274L) {
+if (nrow(meta) != EXPECTED_N) {
   stop(
-    "Expected 274 individuals; found ",
-    length(samples)
+    "Expected ", EXPECTED_N,
+    " individuals in metadata; found ", nrow(meta)
   )
 }
 
-if (anyDuplicated(samples)) {
-  stop("Duplicate sample names in count matrix.")
-}
+meta[, donor_dir := sub("-.*$", "", sample_id)]
 
-# Match metadata to the exact sample order in the count matrix
-meta <- meta[match(samples, sample_id)]
+meta[, with_sr_file := file.path(
+  SQANTI_DIR, donor_dir, donor_dir,
+  "rna", "isoforms", "isoseq", sample_id,
+  paste0(sample_id, ".sqanti3_with_sr_rescued_classification.txt")
+)]
 
-if (anyNA(meta$sample_id)) {
+missing_sr <- meta[!file.exists(with_sr_file), sample_id]
+
+if (length(missing_sr) > 0L) {
   stop(
-    "Missing metadata for samples: ",
-    paste(
-      samples[is.na(meta$sample_id)],
-      collapse = ", "
-    )
+    "Missing SQANTI3 with_sr classifications for: ",
+    paste(missing_sr, collapse = ", ")
   )
 }
 
-stopifnot(identical(meta$sample_id, samples))
+meta[, c("donor_dir", "with_sr_file") := NULL]
+
+setorder(meta, sample_id)
 
 # Validate group labels
 unexpected_groups <- setdiff(
@@ -345,134 +314,42 @@ fwrite(
   )],
   file.path(
     OUT,
-    "TDP43_final_cohort_n274.csv"
+    "TDP43_final_cohort_n276.csv"
   )
 )
 
 # ------------------------------------------------------------
-# 7. CONSISTENT MANUSCRIPT PLOT THEME
-# ------------------------------------------------------------
-
-# Figure titles are enabled and editable.
-# Axis labels and tick labels use regular-weight font.
-# Subtitles are smaller than titles.
-
-theme_manuscript <- function() {
-  theme_classic(base_size = 13) +
-    theme(
-      axis.text.x = element_text(
-        face = "plain",
-        color = "black",
-        size = 11
-      ),
-
-      axis.text.y = element_text(
-        face = "plain",
-        color = "black",
-        size = 11
-      ),
-
-      axis.title.x = element_text(
-        face = "plain",
-        color = "black",
-        size = 12
-      ),
-
-      axis.title.y = element_text(
-        face = "plain",
-        color = "black",
-        size = 12,
-        margin = margin(r = 10)
-      ),
-
-      axis.line = element_line(
-        color = "black",
-        linewidth = 0.5
-      ),
-
-      axis.ticks = element_line(
-        color = "black",
-        linewidth = 0.5
-      ),
-
-      plot.title = element_text(
-        face = "plain",
-        color = "black",
-        size = 14,
-        hjust = 0,
-        margin = margin(b = 5)
-      ),
-
-      plot.subtitle = element_text(
-        face = "plain",
-        color = "#555555",
-        size = 9,
-        hjust = 0,
-        margin = margin(b = 12)
-      ),
-
-      legend.text = element_text(
-        face = "plain"
-      ),
-
-      legend.title = element_text(
-        face = "plain"
-      ),
-
-      plot.margin = margin(15, 15, 10, 10)
-    )
-}
-
-# ------------------------------------------------------------
-# 8. PLOT 1: TDP-43 POSITIVITY DOT PLOT
+# 7. PLOT: TDP-43 POSITIVITY DOT PLOT
 # ------------------------------------------------------------
 
 # Color represents neuropathological group.
 # Labels represent N positive / N assessed.
+# Legend text: TDP-43-positive individuals as a percentage of those with a
+# TDP-43 classification; missing classifications excluded.
 
-# Ensure enough vertical space for count labels
 y_max <- max(
   15,
-  max(
-    summary$Percent_positive,
-    na.rm = TRUE
-  ) * 1.25
+  max(summary$Percent_positive, na.rm = TRUE) * 1.25
 )
 
 p_dot <- ggplot(
   summary,
-  aes(
-    x = group,
-    y = Percent_positive,
-    color = group
-  )
+  aes(x = group, y = Percent_positive, color = group)
 ) +
   geom_segment(
-    aes(
-      xend = group,
-      y = 0,
-      yend = Percent_positive
-    ),
-    linewidth = 0.8,
-    alpha = 0.45
+    aes(xend = group, y = 0, yend = Percent_positive),
+    linewidth = line_width,
+    alpha = 0.6
   ) +
-  geom_point(
-    size = 4.5
-  ) +
+  geom_point(size = 2) +
   geom_text(
     aes(label = Label),
     color = "black",
-    vjust = -1.2,
-    size = 3.8,
-    fontface = "plain"
+    vjust = -1,
+    size = text_size
   ) +
-  scale_color_manual(
-    values = group_colors,
-    drop = FALSE
-  ) +
-  scale_x_discrete(
-    labels = group_labels
-  ) +
+  scale_color_group() +
+  scale_x_discrete(labels = group_labels) +
   scale_y_continuous(
     limits = c(0, y_max),
     labels = label_percent(scale = 1),
@@ -483,55 +360,27 @@ p_dot <- ggplot(
     x = NULL,
     y = "TDP-43-positive individuals (%)"
   ) +
-  theme_manuscript() +
-  theme(
-    legend.position = "none"
-  )
+  theme_cwow() +
+  theme(legend.position = "none")
 
 print(p_dot)
 
-ggsave(
-  filename = file.path(
-    OUT,
-    "TDP43_positive_percentage_by_group.pdf"
-  ),
-  plot = p_dot,
-  width = 7.5,
-  height = 5
-)
-
-ggsave(
-  filename = file.path(
-    OUT,
-    "TDP43_positive_percentage_by_group.png"
-  ),
-  plot = p_dot,
-  width = 7.5,
-  height = 5,
-  dpi = 300,
-  bg = "white"
-)
+save_plot(p_dot, "TDP43_positive_percentage_by_group",
+          width = 3, height = 2.3)
 
 # ------------------------------------------------------------
-# 9. PLOT 2: STACKED BAR PLOT OF TDP-43 STATUS
+# 8. PLOT: STACKED BAR PLOT OF TDP-43 STATUS
 # ------------------------------------------------------------
 
 # TDP-43-positive segments use each group's assigned color.
 # TDP-43-negative segments use light gray.
-# Missing classifications are excluded from plotted counts.
+# Legend text: colored = TDP-43 positive; gray = TDP-43 negative;
+# missing classifications excluded.
 
 plot_data <- melt(
   summary,
-  id.vars = c(
-    "group",
-    "N_total",
-    "N_assessed",
-    "N_missing"
-  ),
-  measure.vars = c(
-    "N_negative",
-    "N_positive"
-  ),
+  id.vars = c("group", "N_total", "N_assessed", "N_missing"),
+  measure.vars = c("N_negative", "N_positive"),
   variable.name = "Status",
   value.name = "N"
 )
@@ -545,78 +394,43 @@ plot_data[, Status := factor(
 plot_data[, fill_color := fifelse(
   Status == "TDP-43+",
   unname(group_colors[as.character(group)]),
-  "#E5E5E5"
+  tdp_negative_color
 )]
 
-plot_data[, Count_label := fifelse(
-  N > 0,
-  as.character(N),
-  ""
-)]
+plot_data[, Count_label := fifelse(N > 0, as.character(N), "")]
 
 p_bar <- ggplot(
   plot_data,
-  aes(
-    x = group,
-    y = N,
-    fill = fill_color,
-    group = Status
-  )
+  aes(x = group, y = N, fill = fill_color, group = Status)
 ) +
   geom_col(
     width = 0.7,
     color = "white",
-    linewidth = 0.5,
+    linewidth = 0.25,
     position = position_stack()
   ) +
   geom_text(
     aes(label = Count_label),
     position = position_stack(vjust = 0.5),
-    size = 3.8,
-    color = "black",
-    fontface = "plain"
+    size = text_size,
+    color = "black"
   ) +
   scale_fill_identity() +
-  scale_x_discrete(
-    labels = group_labels
-  ) +
-  scale_y_continuous(
-    expand = expansion(mult = c(0, 0.12))
-  ) +
+  scale_x_discrete(labels = group_labels) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.05))) +
   labs(
     title = BAR_PLOT_TITLE,
-    subtitle = BAR_PLOT_SUBTITLE,
     x = NULL,
     y = "Number of individuals"
   ) +
-  theme_manuscript()
+  theme_cwow()
 
 print(p_bar)
 
-ggsave(
-  filename = file.path(
-    OUT,
-    "TDP43_counts_by_group.pdf"
-  ),
-  plot = p_bar,
-  width = 8,
-  height = 5
-)
-
-ggsave(
-  filename = file.path(
-    OUT,
-    "TDP43_counts_by_group.png"
-  ),
-  plot = p_bar,
-  width = 8,
-  height = 5,
-  dpi = 300,
-  bg = "white"
-)
+save_plot(p_bar, "TDP43_counts_by_group", width = 3, height = 2.3)
 
 # ------------------------------------------------------------
-# 10. COMPLETE
+# 9. COMPLETE
 # ------------------------------------------------------------
 
 cat("\n====================================\n")

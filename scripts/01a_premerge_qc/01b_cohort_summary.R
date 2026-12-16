@@ -1,5 +1,6 @@
 # ================================================================
-# CWOW KINNEX LONG-READ COHORT: FINAL 274 DONORS
+# CWOW KINNEX LONG-READ COHORT: FINAL 276 DONORS
+# All donors processed with SQANTI3 + short-read support ("with_sr").
 # Run interactively in Posit Workbench (Source).
 # No command-line arguments required.
 # ================================================================
@@ -15,37 +16,22 @@ suppressPackageStartupMessages({
 # 1. PATHS AND SETTINGS -------------------------------------------
 project_dir <- "/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW"
 metadata_file <- file.path(project_dir, "scripts", "CWOW_full_long_read_cohort_n276.csv")
-manifest_file <- file.path(project_dir, "results/isomatch_outputs/manifest_allSamples_deduplicated.txt")
-output_dir <- file.path(project_dir, "results/cohort_demographics")
-expected_n <- 274L
+# Per-sample SQANTI3 with_sr outputs; used to confirm cohort membership
+sqanti_dir <- file.path(project_dir, "scripts", "grandcanyon", "results")
+output_dir <- file.path(project_dir, "results/cohort_demographics_n276")
+expected_n <- 276L
 
 # Set metadata_file above to its actual location if different.
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
-stopifnot(file.exists(metadata_file), file.exists(manifest_file))
+stopifnot(file.exists(metadata_file), dir.exists(sqanti_dir))
 
-group_levels <- c("CONTROL", "AD", "LBD_S", "LBD_AS", "LBD_ATS")
-group_labels <- c("CONTROL" = "Control", "AD" = "AD(AT)",
-                  "LBD_S" = "LBD(S)", "LBD_AS" = "LBD(AS)",
-                  "LBD_ATS" = "LBD(ATS)")
-# Consistent with Figure_QC_examples.R
-group_colors <- c("CONTROL" = "#377EB8", "AD" = "#E41A1C",
-                  "LBD_S" = "#6A3D9A", "LBD_AS" = "#9E9AC8",
-                  "LBD_ATS" = "#636363")
-sex_colors <- c("Female" = "#7B3294", "Male" = "#E69F00")
-
-publication_theme <- function() {
-  theme_classic(base_size = 13) +
-    theme(axis.text = element_text(color = "black"),
-          axis.title = element_text(face = "bold"),
-          plot.title = element_text(face = "bold"),
-          legend.position = "top", legend.title = element_text(face = "bold"))
-}
-save_figure <- function(plot, stem, width = 7.5, height = 5) {
-  ggsave(file.path(output_dir, paste0(stem, ".pdf")), plot,
-         width = width, height = height, device = cairo_pdf)
-  ggsave(file.path(output_dir, paste0(stem, ".png")), plot,
-         width = width, height = height, dpi = 600, bg = "white")
-}
+# Shared colors, group labels (Control, AD(AT), LBD(S), LBD(AS), LBD(ATS)),
+# theme_cwow() and save_plot(). Plots are small single-panel PDFs for
+# multi-panel figure assembly: no subtitles, no figure/table numbers.
+font_size <- 8
+source(file.path(project_dir, "scripts", "cwow_plot_functions.R"))
+OUT <- output_dir
+text_size <- font_size / ggplot2::.pt   # geom_text size matching font_size
 
 # 2. LOAD METADATA ------------------------------------------------
 meta <- read_csv(metadata_file, col_types = cols(.default = col_character()),
@@ -71,54 +57,34 @@ if (anyNA(meta$donor_id) || anyDuplicated(meta$donor_id)) {
   stop("Could not derive unique donor IDs from metadata NPID. Inspect NPID formatting.")
 }
 
-# 3. LOAD AND MATCH MANIFEST --------------------------------------
-# Manifest may be a list of paths, IDs, or tab-separated records.
-# We deliberately DO NOT use row order or randomly drop two samples.
-manifest_lines <- readLines(manifest_file, warn = FALSE)
-manifest_lines <- trimws(manifest_lines)
-manifest_lines <- manifest_lines[nzchar(manifest_lines) &
-                                   !grepl("^#", manifest_lines)]
-if (!length(manifest_lines)) stop("Manifest is empty.")
-cat("\nManifest preview:\n")
-print(head(manifest_lines, 5))
-
-# Extract ALL distinct donor IDs on each line to detect ambiguous lines.
-extract_all_donors <- function(x) {
-  x <- toupper(x)
-  x <- gsub("NA([0-9]{2})-([0-9]{3})", "NA\\1\\2", x, perl = TRUE)
-  unique(str_extract_all(x, "NA[0-9]{5}")[[1]])
-}
-line_donors <- lapply(manifest_lines, extract_all_donors)
-manifest_audit <- tibble(
-  manifest_line = seq_along(manifest_lines),
-  record = manifest_lines,
-  extracted_ids = vapply(line_donors, paste, collapse = ";", FUN.VALUE = character(1)),
-  n_ids = lengths(line_donors)
+# 3. CONFIRM SQANTI3 with_sr OUTPUTS FOR EVERY DONOR -------------
+# The cohort is the n276 metadata. Each sample must have its with_sr
+# rescued classification at the standard grandcanyon path:
+#   <sqanti_dir>/CWOW_NAxxxxx/CWOW_NAxxxxx/rna/isoforms/isoseq/
+#     <sample>/<sample>.sqanti3_with_sr_rescued_classification.txt
+meta <- meta %>% mutate(
+  sample_id = ifelse(grepl("^CWOW_", `Study-Subject-ID`),
+                     `Study-Subject-ID`, paste0("CWOW_", `Study-Subject-ID`)),
+  donor_dir = sub("-.*$", "", sample_id),
+  with_sr_file = file.path(sqanti_dir, donor_dir, donor_dir, "rna", "isoforms",
+                           "isoseq", sample_id,
+                           paste0(sample_id, ".sqanti3_with_sr_rescued_classification.txt")),
+  has_with_sr = file.exists(with_sr_file)
 )
-write_csv(manifest_audit, file.path(output_dir, "CWOW_manifest_matching_audit.csv"))
+sr_audit <- meta %>% select(`Study-Subject-ID`, NPID, donor_id, sample_id,
+                            has_with_sr, with_sr_file)
+write_csv(sr_audit, file.path(output_dir, "CWOW_with_sr_matching_audit.csv"))
+cat("\nDonors with SQANTI3 with_sr classification:",
+    sum(meta$has_with_sr), "of", nrow(meta), "\n")
 
-if (any(manifest_audit$n_ids != 1L)) {
-  print(manifest_audit %>% filter(n_ids != 1L), n = 20)
-  stop("Manifest lines without exactly one donor ID. Review matching audit; ",
-       "do not infer the cohort from an ambiguous manifest.")
-}
-manifest_ids <- unique(vapply(line_donors, `[[`, character(1), 1))
-cat("Manifest lines:", length(manifest_lines),
-    " | unique donors:", length(manifest_ids), "\n")
-if (length(manifest_ids) != expected_n) {
-  stop("Manifest identifies ", length(manifest_ids),
-       " donors; expected ", expected_n, ". Check manifest content.")
-}
-unknown <- setdiff(manifest_ids, meta$donor_id)
-if (length(unknown)) stop("Manifest donors missing in metadata: ",
-                          paste(unknown, collapse = ", "))
-
-final_meta <- meta %>% filter(donor_id %in% manifest_ids)
-excluded_meta <- meta %>% filter(!donor_id %in% manifest_ids)
+final_meta <- meta %>% filter(has_with_sr) %>% select(-donor_dir, -with_sr_file, -has_with_sr)
+excluded_meta <- meta %>% filter(!has_with_sr) %>% select(-donor_dir, -with_sr_file, -has_with_sr)
 if (nrow(final_meta) != expected_n || n_distinct(final_meta$donor_id) != expected_n) {
-  stop("Final cohort is not exactly 274 unique donors.")
+  print(excluded_meta %>% select(`Study-Subject-ID`, NPID, group, Gender))
+  stop("Final cohort is not exactly ", expected_n, " unique donors with with_sr outputs. ",
+       "See CWOW_with_sr_matching_audit.csv")
 }
-cat("\nExcluded samples (metadata not in manifest):\n")
+cat("\nExcluded samples (no with_sr output):\n")
 print(excluded_meta %>% select(`Study-Subject-ID`, NPID, group, Gender))
 write_csv(excluded_meta, file.path(output_dir, "CWOW_excluded_samples.csv"))
 
@@ -144,7 +110,7 @@ numeric_candidates <- c("Age", "PMI", "Braak.NFT", "Thal.amyloid", "Cing.LB")
 for (nm in intersect(numeric_candidates, names(final_meta))) {
   final_meta[[nm]] <- suppressWarnings(as.numeric(final_meta[[nm]]))
 }
-write_csv(final_meta, file.path(output_dir, "CWOW_final_metadata_n274.csv"))
+write_csv(final_meta, file.path(output_dir, "CWOW_final_metadata_n276.csv"))
 
 # 5. SAMPLE COUNTS AND TABLE 1 ------------------------------------
 group_counts <- final_meta %>% count(group, name = "N", .drop = FALSE)
@@ -167,7 +133,7 @@ count_table <- bind_rows(count_table, tibble(
                           100 * mean(final_meta$Sex == "Male"))
 ))
 print(count_table, width = Inf)
-write_csv(count_table, file.path(output_dir, "Table1_sample_counts_by_sex.csv"))
+write_csv(count_table, file.path(output_dir, "sample_counts_by_sex.csv"))
 
 fmt_iqr <- function(x, digits = 1) {
   x <- suppressWarnings(as.numeric(x))
@@ -196,53 +162,53 @@ characteristics <- bind_rows(
   list(make_characteristics(final_meta, "Total"))
 )
 print(characteristics, width = Inf)
-write_csv(characteristics, file.path(output_dir, "Table1_cohort_characteristics.csv"))
+write_csv(characteristics, file.path(output_dir, "cohort_characteristics.csv"))
 
-# 6. FIGURE 1: GROUP COUNTS ---------------------------------------
+# 6. PLOT: GROUP COUNTS -------------------------------------------
 p_group <- ggplot(group_counts, aes(group, N, fill = group)) +
-  geom_col(width = .72, color = "black", linewidth = .3) +
-  geom_text(aes(label = N), vjust = -.45, size = 4.5, fontface = "bold") +
-  scale_fill_manual(values = group_colors) +
+  geom_col(width = .7) +
+  geom_text(aes(label = N), vjust = -.4, size = text_size) +
+  scale_fill_group() +
   scale_x_discrete(labels = group_labels) +
-  scale_y_continuous(expand = expansion(mult = c(0, .15))) +
+  scale_y_continuous(expand = expansion(mult = c(0, .12))) +
   labs(x = NULL, y = "Number of individuals",
-       title = "PacBio Kinnex long-read RNA-seq cohort") +
-  publication_theme() + theme(legend.position = "none")
+       title = "Long-read cohort by group") +
+  theme_cwow() + theme(legend.position = "none")
 print(p_group)
-save_figure(p_group, "Figure1_samples_by_group")
+save_plot(p_group, "samples_by_group", width = 3, height = 2.3)
 
-# 7. FIGURE 2: SEX COUNTS -----------------------------------------
+# 7. PLOT: SEX COUNTS ---------------------------------------------
 p_sex <- ggplot(sex_counts, aes(group, N, fill = Sex)) +
-  geom_col(width = .72, color = "black", linewidth = .3) +
+  geom_col(width = .7) +
   geom_text(aes(label = ifelse(N > 0, N, "")),
             position = position_stack(vjust = .5),
-            color = "white", fontface = "bold", size = 4.2) +
+            color = "white", size = text_size) +
   geom_text(data = group_counts, aes(x = group, y = N, label = paste0("n=", N)),
-            inherit.aes = FALSE, vjust = -.5, size = 3.7) +
-  scale_fill_manual(values = sex_colors) +
+            inherit.aes = FALSE, vjust = -.4, size = text_size) +
+  scale_fill_sex() +
   scale_x_discrete(labels = group_labels) +
-  scale_y_continuous(expand = expansion(mult = c(0, .16))) +
-  labs(x = NULL, y = "Number of individuals", fill = "Sex",
-       title = "Sex distribution across neuropathological groups") +
-  publication_theme()
+  scale_y_continuous(expand = expansion(mult = c(0, .12))) +
+  labs(x = NULL, y = "Number of individuals", fill = NULL,
+       title = "Sex by group") +
+  theme_cwow()
 print(p_sex)
-save_figure(p_sex, "Figure2_samples_by_group_and_sex")
+save_plot(p_sex, "samples_by_group_and_sex", width = 3, height = 2.5)
 
-# 8. FIGURE 3: PERCENTAGE BY SEX ----------------------------------
+# 8. PLOT: PERCENTAGE BY SEX --------------------------------------
 p_sex_percent <- ggplot(sex_counts, aes(group, Percent, fill = Sex)) +
-  geom_col(width = .72, color = "black", linewidth = .3) +
-  geom_text(aes(label = ifelse(N > 0, sprintf("%.1f%%", Percent), "")),
+  geom_col(width = .7) +
+  geom_text(aes(label = ifelse(N > 0, sprintf("%.0f%%", Percent), "")),
             position = position_stack(vjust = .5),
-            color = "white", fontface = "bold", size = 3.6) +
-  scale_fill_manual(values = sex_colors) +
+            color = "white", size = text_size) +
+  scale_fill_sex() +
   scale_x_discrete(labels = group_labels) +
-  scale_y_continuous(limits = c(0, 100), breaks = seq(0, 100, 20),
+  scale_y_continuous(limits = c(0, 100), breaks = seq(0, 100, 25),
                      expand = expansion(mult = c(0, 0))) +
-  labs(x = NULL, y = "Individuals (%)", fill = "Sex",
-       title = "Sex composition across neuropathological groups") +
-  publication_theme()
+  labs(x = NULL, y = "Individuals (%)", fill = NULL,
+       title = "Sex composition by group") +
+  theme_cwow()
 print(p_sex_percent)
-save_figure(p_sex_percent, "Figure3_sex_distribution_percent")
+save_plot(p_sex_percent, "sex_percent_by_group", width = 3, height = 2.5)
 
 # 9. MANUSCRIPT DESCRIPTION AND FINAL VALIDATION ------------------
 n_group <- setNames(group_counts$N, as.character(group_counts$group))
@@ -280,7 +246,7 @@ cat("Validated cohort: ", nrow(final_meta), " unique donors\n",
 
 # 10. TABLE 1: PUBLICATION FORMAT (MEAN +/- SD AND PATHOLOGY BINS) ----
 # Matches the columns in the example manuscript table.
-# Counts reflect ONLY the manifest-verified 274 individuals.
+# Counts reflect ONLY the 276 with_sr-verified individuals.
 # '-' indicates zero samples in a category; missing values are not
 # assigned to a bin. The completeness audit is saved separately.
 
@@ -327,10 +293,10 @@ pathology_audit <- final_meta %>% group_by(group) %>% summarise(
   Cing_LB_missing = sum(is.na(Cing.LB)),
   .groups = "drop"
 )
-write_csv(pathology_audit, file.path(output_dir, "Table1_pathology_completeness_audit.csv"))
+write_csv(pathology_audit, file.path(output_dir, "pathology_completeness_audit.csv"))
 if (any(pathology_audit$Thal_outside_0_5 > 0 |
         pathology_audit$Braak_outside_0_6 > 0)) {
-  warning("Some pathology values fall outside Table 1 bins; inspect completeness audit.")
+  warning("Some pathology values fall outside the demographics table bins; inspect completeness audit.")
 }
 
 paper_table <- paper_table_numeric %>% mutate(
@@ -338,13 +304,13 @@ paper_table <- paper_table_numeric %>% mutate(
            `Braak 0 to III`, `Braak IV to V`, `Braak VI`), fmt_bin)
 )
 print(paper_table, width = Inf)
-write_csv(paper_table, file.path(output_dir, "Table1_publication_style_n274.csv"))
+write_csv(paper_table, file.path(output_dir, "cohort_demographics_pathology_n276.csv"))
 
 # Optional polished HTML table, if gt is installed.
 if (requireNamespace("gt", quietly = TRUE)) {
   table_gt <- gt::gt(paper_table) %>%
     gt::tab_header(
-      title = gt::md("**Table 1.** Anterior cingulate cortex sample demographics and pathological features"),
+      title = "Anterior cingulate cortex sample demographics and pathological features",
       subtitle = paste0("Total n = ", nrow(final_meta))
     ) %>%
     gt::tab_spanner(label = "Thal amyloid phase (A)",
@@ -358,15 +324,15 @@ if (requireNamespace("gt", quietly = TRUE)) {
       `Thal 4 to 5` = "4 to 5", `Braak 0 to III` = "0 to III",
       `Braak IV to V` = "IV to V", `Braak VI` = "VI"
     )
-  gt::gtsave(table_gt, file.path(output_dir, "Table1_publication_style_n274.html"))
+  gt::gtsave(table_gt, file.path(output_dir, "cohort_demographics_pathology_n276.html"))
 }
-cat("\nPublication-style Table 1 saved. Review completeness audit for missing pathology values.\n")
+cat("\nPublication-style demographics table saved. Review completeness audit for missing pathology values.\n")
 
 # 10. RIN DISTRIBUTION BY NEUROPATHOLOGICAL GROUP ------------------
-# Input: original RNA sample spreadsheet; only final 274 donors are plotted.
+# Input: original RNA sample spreadsheet; only final 276 donors are plotted.
 # Requires readxl (install once if needed: install.packages("readxl")).
 
-rin_file <- file.path(project_dir, "scripts", "CWOW_Original_RNA_Samples.xlsx")
+rin_file <- file.path(project_dir, "metadata", "CWOW_Original_RNA_Samples.xlsx")
 # Change rin_file above if the Excel workbook is stored elsewhere.
 if (!requireNamespace("readxl", quietly = TRUE)) {
   stop("Package 'readxl' is required for the RIN plot. Install it with install.packages('readxl').")
@@ -422,8 +388,35 @@ rin_data <- final_meta %>%
 stopifnot(nrow(rin_data) == expected_n,
           n_distinct(rin_data$donor_id) == expected_n)
 
+# Manual RIN fallback for donors ABSENT from the RNA workbook.
+# NA19290-LBD-ATS has no workbook record; its RIN (5.6) is taken from the
+# cohort metadata column Tapestation_DIN_or_RIN. Note the two sources are
+# separate measurements and differ for most donors (Spearman ~0.58), so the
+# fallback is restricted to the donors listed here and flagged in RIN_source.
+rin_fallback_donors <- c("NA19290")
+cohort_rin <- final_meta %>%
+  transmute(donor_id,
+            RIN_cohort = suppressWarnings(as.numeric(Tapestation_DIN_or_RIN)))
+rin_data <- rin_data %>%
+  left_join(cohort_rin, by = "donor_id") %>%
+  mutate(
+    RIN_source = case_when(
+      !is.na(RIN) ~ "CWOW_Original_RNA_Samples.xlsx",
+      donor_id %in% rin_fallback_donors & !is.na(RIN_cohort) ~
+        "Cohort metadata Tapestation_DIN_or_RIN (not in workbook)",
+      TRUE ~ NA_character_
+    ),
+    RIN = if_else(is.na(RIN) & donor_id %in% rin_fallback_donors, RIN_cohort, RIN)
+  ) %>%
+  select(-RIN_cohort)
+filled <- rin_data %>% filter(donor_id %in% rin_fallback_donors)
+cat("\nRIN fallback applied:\n")
+print(filled %>% select(donor_id, `Study-Subject-ID`, RIN, RIN_source))
+if (any(is.na(filled$RIN))) stop("Fallback RIN missing for: ",
+                                 paste(filled$donor_id[is.na(filled$RIN)], collapse = ", "))
+
 rin_missing <- rin_data %>% filter(is.na(RIN))
-readr::write_csv(rin_data, file.path(output_dir, "RIN_final_cohort_n274.csv"))
+readr::write_csv(rin_data, file.path(output_dir, "RIN_final_cohort_n276.csv"))
 readr::write_csv(rin_missing, file.path(output_dir, "RIN_missing_or_unmatched_donors.csv"))
 
 rin_summary <- rin_data %>%
@@ -452,31 +445,22 @@ readr::write_csv(rin_summary, file.path(output_dir, "Table_RIN_by_group.csv"))
 rin_plot_data <- rin_data %>% filter(!is.na(RIN))
 if (nrow(rin_plot_data) == 0) stop("No final-cohort RIN values available to plot.")
 
-p_rin <- ggplot(rin_plot_data, aes(x = group, y = RIN, fill = group)) +
-  geom_boxplot(width = 0.60, outlier.shape = NA,
-               color = "black", linewidth = 0.55, alpha = 0.85) +
-  geom_jitter(aes(color = group), width = 0.14,
-              height = 0, size = 1.7, alpha = 0.65) +
-  scale_fill_manual(values = group_colors, drop = FALSE) +
-  scale_color_manual(values = group_colors, drop = FALSE) +
-  scale_x_discrete(labels = group_labels) +
-  scale_y_continuous(expand = expansion(mult = c(0.04, 0.12))) +
-  labs(x = NULL, y = "RNA integrity number (RIN)",
-       title = "RNA integrity by neuropathological group") +
-  publication_theme() +
-  theme(legend.position = "none")
+p_rin <- make_group_boxplot(rin_plot_data, y = "RIN",
+                            y_label = "RNA integrity number (RIN)",
+                            y_labels = waiver(),
+                            title = "RNA integrity by group")
 
 print(p_rin)
-save_figure(p_rin, "Figure_RIN_by_group", width = 7.5, height = 5)
+save_plot(p_rin, "RIN_by_group", width = 3, height = 2.3)
 cat("RIN figure, summary, and matching audits saved to: ", output_dir, "\n")
 
 # 11. FINAL-COHORT RIN SUMMARY (OVERALL + BY GROUP) --------------
 # Uses rin_data created in Section 10, not a nonexistent
-# 'final_metadata' object. Only the 274 manifest-retained donors
+# 'final_metadata' object. Only the 276 with_sr-verified donors
 # are included; donors without RIN are counted but excluded from
 # RIN mean/median/SD calculations.
-stopifnot(nrow(rin_data) == 274L,
-          dplyr::n_distinct(rin_data$donor_id) == 274L)
+stopifnot(nrow(rin_data) == expected_n,
+          dplyr::n_distinct(rin_data$donor_id) == expected_n)
 
 rin_stats <- function(x) {
   x <- suppressWarnings(as.numeric(x))
@@ -505,9 +489,9 @@ rin_report_final <- bind_rows(rin_by_group_final, rin_overall_final) %>%
   mutate(across(c(Mean_RIN, SD_RIN, Median_RIN, Min_RIN, Max_RIN),
                 ~ round(.x, 2)))
 
-cat("\nFINAL 274-SAMPLE COHORT: RIN REPORT\n")
+cat("\nFINAL ", expected_n, "-SAMPLE COHORT: RIN REPORT\n", sep = "")
 print(rin_report_final, width = Inf)
 readr::write_csv(rin_report_final,
-                 file.path(output_dir, "Table_RIN_final_n274.csv"))
+                 file.path(output_dir, "Table_RIN_final_n276.csv"))
 cat("\nMissing RIN donor details: ",
     file.path(output_dir, "RIN_missing_or_unmatched_donors.csv"), "\n", sep = "")
