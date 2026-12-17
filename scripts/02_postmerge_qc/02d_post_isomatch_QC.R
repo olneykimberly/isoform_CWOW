@@ -8,15 +8,15 @@
 # 
 #
 
-# ---- User settings ---------------------------------------------------------
-BASE <- "/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/results/isomatch_outputs"
-SCENARIO <- "moderate" # change to "permissive" or "stringent" if desired
-EXPECTED_SAMPLES <- 274L
+# Input: with_sr (n = 276) cohort confidence filter outputs (paths in cwow_plot_functions.R).
 
-FILTER_DIR <- file.path(BASE, "04_confidence_filter_rescuedLR_274", SCENARIO)
-COUNTS_FILE <- file.path(FILTER_DIR, "CWOW_274_rescuedLR.confidence_filtered.counts.tsv.gz")
-MAP_FILE <- file.path(FILTER_DIR, "CWOW_274_rescuedLR.transcript_to_gene.tsv.gz")
-OUT_DIR <- file.path(BASE, "05_DTE_DTU", "input_QC", SCENARIO)
+# ---- User settings ---------------------------------------------------------
+source("/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R")
+SCENARIO <- "moderate" # change to "permissive" or "stringent" if desired
+
+COUNTS_FILE <- confidence_filter_file("confidence_filtered.counts.tsv.gz", SCENARIO)
+MAP_FILE <- confidence_filter_file("transcript_to_gene.tsv.gz", SCENARIO)
+OUT_DIR <- file.path(RESULTS_DIR, paste0("DTE_DTU_input_QC_", RUN_TAG), SCENARIO)
 
 # ---- Packages --------------------------------------------------------------
 if (!requireNamespace("data.table", quietly = TRUE)) {
@@ -26,7 +26,8 @@ library(data.table)
 
 # ---- Validate inputs -------------------------------------------------------
 for (p in c(COUNTS_FILE, MAP_FILE)) {
-  if (!file.exists(p)) stop("Missing input file: ", p)
+  if (!file.exists(p)) stop("Missing input file: ", p,
+                           "\nRun the with_sr cohort confidence filter (n = ", EXPECTED_SAMPLES, ") first.")
 }
 dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
 message("Output directory: ", OUT_DIR)
@@ -45,8 +46,9 @@ sample_ids <- names(counts)[-1L]
 if (anyNA(tx_ids) || any(!nzchar(tx_ids))) stop("Missing transcript IDs")
 if (anyDuplicated(tx_ids)) stop("Duplicate transcript IDs")
 if (anyDuplicated(sample_ids)) stop("Duplicate sample names")
-if (length(sample_ids) != EXPECTED_SAMPLES) {
-  warning("Expected ", EXPECTED_SAMPLES, " samples; found ", length(sample_ids))
+if (!setequal(sample_ids, EXPECTED_SAMPLE_IDS)) {
+  stop("Count samples (n = ", length(sample_ids), ") differ from the ", EXPECTED_SAMPLES,
+       "-sample merge manifest; absent: ", paste(head(setdiff(EXPECTED_SAMPLE_IDS, sample_ids), 10), collapse = ", "))
 }
 
 # ---- Per-sample QC: column-wise, avoiding a large numeric matrix copy -----

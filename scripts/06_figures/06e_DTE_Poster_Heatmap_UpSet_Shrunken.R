@@ -1,67 +1,59 @@
-# 07 | CWOW DTE poster: disease-vs-control count heatmap and Up/Down UpSet plots
-# Run interactively in Posit Workbench: source('/path/to/07_DTE_Poster_Heatmap_UpSet_Shrunken.R')
-# No DESeq2 refitting. Uses 06f transcript-level ashr outputs.
+# 06e | CWOW DTE: disease-vs-control count heatmap and Up/Down UpSet plots
+# Run interactively in Posit Workbench: source('06e_DTE_Poster_Heatmap_UpSet_Shrunken.R')
+# No DESeq2 refitting. Uses 06d transcript-level ashr outputs and the 05b annotation.
 # FDR from original DESeq2; direction from shrunken log2FC.
+# Input/output inside the DTE snapshot: DTE_Figures/ashr_shrunken/tables ->
+# DTE_Figures/DTE_heatmap_UpSet_shrunken/. Paths/style: cwow_plot_functions.R.
 
+source('/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R')
 suppressPackageStartupMessages({
-  library(data.table)
-  library(ggplot2)
   library(grid)
   library(gridExtra)
 })
 
 # -------------------------- EDITABLE SETTINGS -------------------------------
-ROOT <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW'
-INPUT_DIR <- file.path(ROOT, 'results/DTE_Oarfish_IsoMatchMerge/DTE_Figures',
-                       '06f_ashr_shrunken_20261012_194009', 'tables')
-OUT_DIR <- file.path(ROOT, 'results/DTE_Oarfish_IsoMatchMerge/DTE_Figures',
-                     '07_poster_DTE_heatmap_UpSet_shrunken')
+SNAPSHOT_NAME <- NULL   # NULL = newest finished 04a snapshot; or 'snapshot_<time>'
+SNAPSHOT <- dte_snapshot(SNAPSHOT_NAME)
+INPUT_DIR <- file.path(SNAPSHOT, 'DTE_Figures', 'ashr_shrunken', 'tables')   # from 06d
+OUT_DIR <- file.path(SNAPSHOT, 'DTE_Figures', 'DTE_heatmap_UpSet_shrunken')
 FDR <- 0.05
-WIDTH_IN <- 8.5
-HEIGHT_IN <- 5.5
-BASE_SIZE <- 20
-DPI <- 300
-UP_COLOR <- '#E41A1C'
-DOWN_COLOR <- '#377EB8'
-ANNOTATION_DIR <- file.path(ROOT, 'results/DTE_Oarfish_IsoMatchMerge/DTE_with_gene_names')
-# Optional alternative: full IsoMatch-to-GENCODE map from the structure-aware annotation script
-GENCODE_MAP <- file.path(ROOT, 'results/isomatch_outputs/05_DTE_DTU/GENCODE_structure_aware/moderate/IsoMatch_to_GENCODE_structure_aware.tsv.gz')
-MAX_INTERSECTIONS <- 12L  # readable with 20-point text at 8.5 x 5.5 in
+WIDTH_IN <- 3.4
+HEIGHT_IN <- 2.6
+BASE_SIZE <- font_size
+UP_COLOR <- up_color
+DOWN_COLOR <- down_color
+ANNOTATION_DIR <- file.path(SNAPSHOT, 'DTE_with_gene_names')   # from 05b
+# Alternative: the full 05b IsoMatch-to-GENCODE map of the same snapshot
+GENCODE_MAP <- file.path(ANNOTATION_DIR, 'IsoMatch_to_GENCODE_structure_aware.tsv.gz')
+MAX_INTERSECTIONS <- 12L
 # Intersections show EXACT membership among the four comparisons.
 # The same transcript can appear in both Up and Down figures if direction
 # differs between comparisons; directions are never pooled.
 # ---------------------------------------------------------------------------
 
-comparisons <- c('AD_vs_CONTROL','LBD_S_vs_CONTROL',
-                 'LBD_AS_vs_CONTROL','LBD_ATS_vs_CONTROL')
-labels <- c('AD(AT)','LBD(S)','LBD(AS)','LBD(ATS)')
-names(labels) <- comparisons
+comparisons <- DISEASE_VS_CONTROL
+# Disease group of each comparison, e.g. AD_vs_CONTROL -> 'AD(AT)'
+labels <- setNames(unname(group_labels[vapply(DISEASE_COMPARISONS[comparisons],`[`,'',1)]),comparisons)
 
-stopifnot(dir.exists(INPUT_DIR))
+if (!dir.exists(INPUT_DIR)) stop('Missing ',INPUT_DIR,'; run 06d_DTE_Oarfish_AShr_Shrunken_Plots.R first')
 dir.create(OUT_DIR, recursive=TRUE, showWarnings=FALSE)
-log_file <- file.path(OUT_DIR, '07_poster_log.txt')
+log_file <- file.path(OUT_DIR, 'DTE_heatmap_UpSet_log.txt')
 log_msg <- function(...) {
   msg <- paste0(format(Sys.time(), '%Y-%m-%d %H:%M:%S'), ' | ', paste0(...,collapse=''))
   cat(msg, '\n')
   cat(msg, '\n', file=log_file, append=TRUE)
 }
 
-save_figure <- function(plot, stem) {
-  ggplot2::ggsave(file.path(OUT_DIR,paste0(stem,'.pdf')),
-                  plot=plot, width=WIDTH_IN, height=HEIGHT_IN,
-                  units='in', limitsize=FALSE, bg='white')
-  ggplot2::ggsave(file.path(OUT_DIR,paste0(stem,'.png')),
-                  plot=plot, width=WIDTH_IN, height=HEIGHT_IN,
-                  units='in', dpi=DPI, limitsize=FALSE, bg='white')
-}
+save_figure <- function(plot, stem, width=WIDTH_IN, height=HEIGHT_IN)
+  save_plot(plot, stem, width=width, height=height, out_dir=OUT_DIR)
 
 sets <- list(Up=setNames(vector('list',length(comparisons)),comparisons),
              Down=setNames(vector('list',length(comparisons)),comparisons))
 count_rows <- list()
 for (cmp in comparisons) {
   f <- file.path(INPUT_DIR,paste0(cmp,'_DTE_ashr_shrunken.tsv.gz'))
-  if (!file.exists(f)) stop('Missing 06f output: ',f,
-                            '\nRerun 06f with WRITE_FULL_TABLES <- TRUE.')
+  if (!file.exists(f)) stop('Missing 06d output: ',f,
+                            '\nRerun 06d with WRITE_FULL_TABLES <- TRUE.')
   d <- fread(f, select=c('transcript_id','padj','log2FC_shrunken'))
   if (anyDuplicated(d$transcript_id)) stop('Duplicate transcript IDs: ',cmp)
   d[, direction := fifelse(is.finite(padj) & padj<FDR &
@@ -122,12 +114,12 @@ counts[, direction:=factor(direction,levels=c('Down','Up'))]
 # IMPORTANT: do not inherit alpha=n_DTE for text, or text appears gray.
 counts[, label_color := ifelse(n_DTE > 1500, 'white', 'black')]
 heat <- ggplot(counts, aes(x=direction,y=disease,fill=direction,alpha=n_DTE)) +
-  geom_tile(color='white',linewidth=1.5) +
+  geom_tile(color='white',linewidth=0.6) +
   geom_text(data=counts,
             mapping=aes(x=direction,y=disease,label=scales::comma(n_DTE),
                         color=label_color),
             inherit.aes=FALSE,
-            size=BASE_SIZE/ggplot2::.pt,fontface='bold',show.legend=FALSE) +
+            size=BASE_SIZE/ggplot2::.pt,show.legend=FALSE) +
   scale_fill_manual(values=c('Down'=DOWN_COLOR,'Up'=UP_COLOR),name='Direction',
                     breaks=c('Down','Up')) +
   scale_alpha_continuous(range=c(0.35,1),name='DTE count',
@@ -136,16 +128,13 @@ heat <- ggplot(counts, aes(x=direction,y=disease,fill=direction,alpha=n_DTE)) +
   scale_color_identity(guide='none') +
   scale_y_discrete(limits=rev(unname(labels)),expand=c(0,0)) +
   scale_x_discrete(expand=c(0,0)) +
-  labs(x=NULL,y=NULL,title='Differential transcript expression',
-       subtitle='Disease versus Control | DESeq2 FDR < 0.05') +
-  theme_minimal(base_size=BASE_SIZE) +
+  # Disease versus Control, DESeq2 FDR < 0.05
+  labs(x=NULL,y=NULL,title='DTE vs Control') +
+  theme_cwow() +
   theme(panel.grid=element_blank(),
-        axis.text=element_text(size=BASE_SIZE,color='black'),
-        plot.title=element_text(size=BASE_SIZE,face='bold'),
-        plot.subtitle=element_text(size=BASE_SIZE*0.75),
-        legend.position='none',
-        plot.margin=margin(10,12,10,12))
-save_figure(heat,'01_disease_vs_control_DTE_up_down_heatmap')
+        axis.text=element_text(color='black'),
+        legend.position='none')
+save_figure(heat,'01_disease_vs_control_DTE_up_down_heatmap',width=2.2,height=1.9)
 
 # ---------------------- FIGURES 2-4: UpSet plots -----------------------------
 # Directional membership: 0 = not significant; + = significant Up;
@@ -185,7 +174,7 @@ save_upset <- function(intersections, matrix_dt, stem, title, subtitle,
   pbar <- ggplot(plot_dt,aes(x=x,y=n_DTE)) +
     geom_col(fill=bar_color,width=0.65) +
     geom_text(aes(label=scales::comma(n_DTE)),vjust=-0.25,
-              size=BASE_SIZE/ggplot2::.pt) +
+              size=(BASE_SIZE-1)/ggplot2::.pt) +
     xscale +
     # Lower expansion gives the zero tick room above the UpSet matrix;
     # without it the '0' gets cut by the panel boundary.
@@ -193,30 +182,27 @@ save_upset <- function(intersections, matrix_dt, stem, title, subtitle,
                        expand=expansion(mult=c(0.10,0.24)),
                        breaks=function(lims) unique(c(0,pretty(c(0,lims[2]),n=4))),
                        labels=scales::comma) +
-    labs(x=NULL,y='Shared DTEs',title=title,subtitle=subtitle) +
-    theme_minimal(base_size=BASE_SIZE) +
-    theme(panel.grid.major.x=element_blank(),
+    labs(x=NULL,y='Shared DTEs',title=title) +
+    theme_cwow() +
+    theme(panel.grid.major.x=element_blank(),panel.grid.minor=element_blank(),
+          panel.border=element_blank(),axis.line.y=element_line(linewidth=0.25),
           axis.text.x=element_blank(),axis.ticks.x=element_blank(),
-          plot.title=element_text(face='bold',size=BASE_SIZE),
-          plot.subtitle=element_text(size=BASE_SIZE*0.65),
-          axis.title.y=element_text(size=BASE_SIZE*0.72),
-          axis.text.y=element_text(size=BASE_SIZE*0.67),
-          plot.margin=margin(12,20,10,20))
+          plot.margin=margin(3,4,1,4))
   pmatrix <- ggplot(mat,aes(x=x,y=y)) +
     geom_segment(data=connectors,
                  aes(x=x,xend=x,y=ymin,yend=ymax),inherit.aes=FALSE,
-                 color='#555555',linewidth=1.0) +
-    geom_point(aes(color=state_color),size=4.1) +
+                 color='#555555',linewidth=0.4) +
+    geom_point(aes(color=state_color),size=1.6) +
     scale_color_identity(guide='none') +
     xscale +
     scale_y_continuous(breaks=seq_along(labels),labels=rev(unname(labels)),
                        limits=c(0.5,length(labels)+0.5),expand=c(0,0)) +
     labs(x=NULL,y=NULL) +
-    theme_minimal(base_size=BASE_SIZE) +
-    theme(panel.grid=element_blank(),axis.text.x=element_blank(),
-          axis.ticks.x=element_blank(),
-          axis.text.y=element_text(size=BASE_SIZE*0.83,color='black'),
-          plot.margin=margin(0,20,12,20))
+    theme_cwow() +
+    theme(panel.grid=element_blank(),panel.border=element_blank(),
+          axis.text.x=element_blank(),axis.ticks=element_blank(),
+          axis.text.y=element_text(color='black'),
+          plot.margin=margin(0,4,3,4))
 
   # gtable::unit.pmax aligns the plotting panels, including the first bar,
   # despite different y-axis text/label widths.
@@ -255,7 +241,7 @@ make_direction_upset <- function(direction) {
   save_upset(intersections,mat,
              paste0(if(direction=='Up') '02' else '03',
                     '_disease_vs_control_UpSet_',tolower(direction)),
-             paste0(direction,'regulated DTEs'),
+             paste0(direction,'regulated DTE vs Control'),
              'Disease vs Control | exact transcript intersections',
              if(direction=='Up') UP_COLOR else DOWN_COLOR)
 }
@@ -292,9 +278,9 @@ make_mixed_direction_upset <- function() {
   }))
   save_upset(intersections,mat,
              '04_disease_vs_control_UpSet_opposite_directions',
-             'Opposite-direction DTEs across diseases',
+             'Opposite-direction DTE',
              'Red = Up; blue = Down; gray = not significant | exact intersections',
-             '#666666',directional=TRUE)
+             '#666666',directional=TRUE)  # subtitle kept for the call signature; not drawn
   log_msg('Opposite-direction transcripts=',nrow(mixed),
           ' | distinct patterns=',nrow(intersections))
 }

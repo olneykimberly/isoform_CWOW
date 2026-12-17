@@ -1,35 +1,27 @@
-# 08 | APOL2, RFTN1, ANAPC13, ADHFE1: isoform usage + transcript structures
-# Run interactively in Posit Workbench; does NOT rerun satuRn.
-# Dependencies: data.table, ggplot2, scales
+# APOL2, RFTN1, ANAPC13, ADHFE1: satuRn isoform usage + transcript structures
+# Run interactively in Posit Workbench after 04b and 05c; does NOT rerun satuRn.
+# Inputs: DTU_DIR (04b filtered counts, 05c GENCODE annotation), the model
+# metadata of the DTE snapshot 04b used, and the with_sr moderate IsoMatch GTF.
+# Output: DTU_DIR/DTU_Figures_GENCODE/<genes>_isoform_usage_structures/.
+# Paths/style: cwow_plot_functions.R.
 
-suppressPackageStartupMessages({
-  library(data.table)
-  library(ggplot2)
-})
-for (p in c('scales')) if (!requireNamespace(p, quietly=TRUE)) stop('Install R package: ',p)
+source('/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R')
 
 # ---------------------------- EDITABLE SETTINGS ----------------------------
-ROOT <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW'
-DTU_DIR <- file.path(ROOT,'results/DTU_satuRn_pairwise_prop01_gene5_samples10')
-DTE_SNAPSHOT <- file.path(ROOT,'results/DTE_Oarfish_IsoMatchMerge/snapshot_20261012_174918')
+DTE_SNAPSHOT <- dtu_dte_snapshot()   # snapshot recorded by 04b
 METADATA_FILE <- file.path(DTE_SNAPSHOT,'disease_model_metadata.tsv')
-COUNT_CANDIDATES <- c(
-  file.path(DTU_DIR,'DTU_filtered_counts_prop01_gene5_samples10.rds'),
-  file.path(ROOT,'results/DTU_DRIMSeq_pairwise_prop01_gene5_samples10/DTU_filtered_counts_prop01_gene5_samples10.rds')
-)
-GENCODE_DIR <- file.path(DTU_DIR,'GENCODE_annotated')
-ISOMATCH_GTF <- file.path(ROOT,'results/isomatch_outputs/04_confidence_filter_rescuedLR_274/moderate/CWOW_274_rescuedLR.confidence_filtered.gtf.gz')
-OUT_DIR <- file.path(DTU_DIR,'DTU_Figures_GENCODE','08_four_genes_ANAPC13_ADHFE1_isoform_usage_structures')
+COUNT_FILE <- file.path(DTU_DIR,'DTU_filtered_counts_prop01_gene5_samples10.rds')   # 04b
+GENCODE_DIR <- file.path(DTU_DIR,'GENCODE_annotated')   # 05c
+ISOMATCH_GTF <- confidence_filter_file('confidence_filtered.gtf.gz')
 GENES <- c('APOL2','RFTN1','ANAPC13','ADHFE1')
+OUT_DIR <- file.path(DTU_DIR,'DTU_Figures_GENCODE',paste0(paste(GENES,collapse='_'),'_isoform_usage_structures'))
 FDR <- 0.05
-GROUP_ORDER <- c('CONTROL','AD','LBD_S','LBD_AS','LBD_ATS')
-GROUP_LABELS <- c(CONTROL='Control',AD='AD(AT)',LBD_S='LBD(S)',LBD_AS='LBD(AS)',LBD_ATS='LBD(ATS)')
-DISEASE_CONTRASTS <- c(AD='AD_vs_CONTROL',LBD_S='LBD_S_vs_CONTROL',
-                       LBD_AS='LBD_AS_vs_CONTROL',LBD_ATS='LBD_ATS_vs_CONTROL')
-BASE_SIZE <- 18
-WIDTH_IN <- 9
-HEIGHT_IN <- 6.2
-DPI <- 300
+GROUP_ORDER <- group_levels
+GROUP_LABELS <- group_labels
+# Disease group -> its vs-Control comparison
+DISEASE_CONTRASTS <- setNames(DISEASE_VS_CONTROL,
+                              vapply(DISEASE_COMPARISONS[DISEASE_VS_CONTROL],`[`,'',1))
+BASE_SIZE <- font_size
 # Limit displayed isoforms to this many, combining the remainder into 'Other isoforms'.
 # Set Inf to show every isoform. All isoforms are retained in exported tables.
 MAX_DISPLAY_ISOFORMS <- 12L
@@ -38,10 +30,7 @@ MAX_DISPLAY_ISOFORMS <- 12L
 
 dir.create(OUT_DIR,recursive=TRUE,showWarnings=FALSE)
 log_msg <- function(...) message(paste0(...,collapse=''))
-save_plot <- function(p,stem,w=WIDTH_IN,h=HEIGHT_IN) {
-  ggsave(file.path(OUT_DIR,paste0(stem,'.pdf')),p,width=w,height=h,bg='white')
-  ggsave(file.path(OUT_DIR,paste0(stem,'.png')),p,width=w,height=h,dpi=DPI,bg='white')
-}
+save_fig <- function(p,stem,w,h) save_plot(p,stem,width=w,height=h,out_dir=OUT_DIR)
 
 # Read just the annotation needed to identify the IsoMatch gene group(s).
 ann_file <- file.path(GENCODE_DIR,'DTU_transcript_GENCODE_mapping.tsv.gz')
@@ -73,15 +62,20 @@ for (g in GENES) {
 if (!file.exists(METADATA_FILE)) stop('Missing model metadata: ',METADATA_FILE)
 md <- fread(METADATA_FILE)
 if (!all(c('sample_id','group') %in% names(md))) stop('Metadata needs sample_id and group')
-md[,`:=`(sample_id=as.character(sample_id),group=toupper(as.character(group)))]
+md[,`:=`(sample_id=as.character(sample_id),group=gsub('-','_',toupper(as.character(group))))]
 md <- md[group %in% GROUP_ORDER]
 if (anyDuplicated(md$sample_id)) stop('Duplicate sample IDs in metadata')
 
-# The filtered count checkpoint is read once; only the two genes are retained.
-count_path <- COUNT_CANDIDATES[file.exists(COUNT_CANDIDATES)][1]
-if (is.na(count_path)) stop('Filtered satuRn count checkpoint missing. Checked: ',paste(COUNT_CANDIDATES,collapse='; '))
-log_msg('Reading existing count checkpoint: ',count_path)
-wide <- as.data.table(readRDS(count_path))
+# The 04b filtered count checkpoint, list(source_key, wide), is read once;
+# only the target genes are retained.
+if (!file.exists(COUNT_FILE)) stop('Filtered satuRn count checkpoint missing: ',COUNT_FILE,'; run 04b first')
+log_msg('Reading existing count checkpoint: ',COUNT_FILE)
+cp <- readRDS(COUNT_FILE)
+if (!is.list(cp) || is.null(cp$wide) || is.null(cp$source_key))
+  stop('Unexpected checkpoint format (expected list(source_key, wide)); rerun 04b')
+if (!startsWith(cp$source_key, paste0(normalizePath(DTE_SNAPSHOT),'|')))
+  stop('Count checkpoint was built from another DTE snapshot than DTE_snapshot_used.txt; rerun 04b')
+wide <- as.data.table(cp$wide); rm(cp)
 if (!all(c('gene_id','feature_id') %in% names(wide))) stop('Count checkpoint missing gene_id / feature_id')
 wide[,`:=`(gene_id=as.character(gene_id),feature_id=as.character(feature_id))]
 # Include ALL retained isoforms of every IsoMatch gene group assigned to each target,
@@ -113,10 +107,10 @@ counts_long[,usage:=fifelse(gene_sample_total>0,FLNC_count/gene_sample_total,NA_
 means <- counts_long[!is.na(usage),.(mean_usage=mean(usage),n_samples=.N),
                      by=.(gene_name,gene_id,feature_id,group)]
 means[,usage_pct:=100*mean_usage]
-fwrite(means,file.path(OUT_DIR,'four_genes_per_isoform_group_usage.tsv'),sep='\t')
+fwrite(means,file.path(OUT_DIR,'target_genes_per_isoform_group_usage.tsv'),sep='\t')
 fwrite(counts_long[,.(gene_name,gene_id,feature_id,sample_id,group,FLNC_count,
                       gene_sample_total,usage)],
-       file.path(OUT_DIR,'four_genes_per_sample_usage.tsv.gz'),sep='\t')
+       file.path(OUT_DIR,'target_genes_per_sample_usage.tsv.gz'),sep='\t')
 
 # BH-significant satuRn DTU calls for each of the four disease-versus-Control contrasts.
 call_list <- list()
@@ -137,7 +131,7 @@ for (grp in names(DISEASE_CONTRASTS)) {
 calls <- rbindlist(call_list)
 if (anyDuplicated(calls[,.(feature_id,group)])) stop('Duplicate DTU test rows; inspect annotated results')
 calls <- merge(calls,unique(wide[,.(feature_id,gene_name,gene_id)]),by='feature_id',all.x=TRUE,sort=FALSE)
-fwrite(calls,file.path(OUT_DIR,'four_genes_DTU_significance_by_disease.tsv'),sep='\t')
+fwrite(calls,file.path(OUT_DIR,'target_genes_DTU_significance_by_disease.tsv'),sep='\t')
 
 # Palette: distinct isoform colors shared between usage and structure figures.
 # Isoforms are ordered by mean usage, and top isoforms displayed individually.
@@ -180,20 +174,15 @@ for (gene in GENES) {
   sig <- copy(calls[gene_name==gene & significant==TRUE])
   fwrite(sig,file.path(OUT_DIR,paste0(gene,'_significant_DTU_calls.tsv')),sep='\t')
   p <- ggplot(pdat,aes(x=group,y=usage_pct,fill=isoform_display))+
-    geom_col(width=0.76,color='white',linewidth=0.45)+
+    geom_col(width=0.75,color='white',linewidth=0.2)+
     scale_fill_manual(values=palette,drop=FALSE)+
     # coord_cartesian zooms without dropping near-100% floating-point segments.
     scale_y_continuous(breaks=seq(0,100,20),expand=expansion(mult=c(0,0)))+
     coord_cartesian(ylim=c(0,100),clip='off')+
     labs(title=paste0(gene,' isoform usage'),
          x=NULL,y='Isoform usage (%)',fill='IsoMatch transcript')+
-    theme_classic(base_size=BASE_SIZE)+
-    theme(axis.text.x=element_text(color='black',angle=0,hjust=0.5),
-          axis.title=element_text(face='plain'),
-          plot.title=element_text(face='bold'),
-          legend.text=element_text(size=BASE_SIZE*0.65),
-          legend.title=element_text(size=BASE_SIZE*0.7))
-  save_plot(p,paste0(gene,'_stacked_isoform_usage'),w=11,h=7)
+    theme_cwow(legend_position='right')+theme_rotate_x()
+  save_fig(p,paste0(gene,'_stacked_isoform_usage'),w=3.8,h=2.6)
   fwrite(pdat,file.path(OUT_DIR,paste0(gene,'_stacked_plot_data.tsv')),sep='\t')
   fwrite(data.table(feature_id=names(palette),color=unname(palette)),
          file.path(OUT_DIR,paste0(gene,'_isoform_colors.tsv')),sep='\t')
@@ -234,7 +223,7 @@ if (!length(exon_chunks)) stop('No matching exon records in GTF. Check IsoMatch 
 exons <- unique(rbindlist(exon_chunks))
 exons <- exons[is.finite(start)&is.finite(end)&start<=end]
 exons <- merge(exons,unique(wide[,.(feature_id,gene_name)]),by='feature_id',all.x=TRUE,sort=FALSE)
-fwrite(exons,file.path(OUT_DIR,'four_genes_IsoMatch_exon_coordinates.tsv.gz'),sep='\t')
+fwrite(exons,file.path(OUT_DIR,'target_genes_IsoMatch_exon_coordinates.tsv.gz'),sep='\t')
 log_msg('Found ',nrow(exons),' distinct exons for ',uniqueN(exons$feature_id),' transcripts')
 
 for (gene in GENES) {
@@ -259,7 +248,7 @@ for (gene in GENES) {
   backbones <- ex[,.(xmin=min(start),xmax=max(end),y_position=first(y_position)),by=feature_id]
   p <- ggplot() +
     geom_segment(data=backbones,aes(x=xmin,xend=xmax,y=y_position,yend=y_position),
-                 linewidth=0.65,color='grey45')+
+                 linewidth=0.3,color='grey45')+
     geom_rect(data=ex,aes(xmin=start,xmax=end,
                           ymin=y_position-0.30,
                           ymax=y_position+0.30,
@@ -268,17 +257,11 @@ for (gene in GENES) {
     scale_y_continuous(breaks=seq_along(levels(ex$feature_id)),labels=levels(ex$feature_id),
                        expand=expansion(add=0.65))+
     scale_x_continuous(labels=scales::comma)+
-    labs(title=paste0(gene,' isoform structures'),
-         subtitle=paste0('IsoMatch exon models | genomic strand: ',strand_label,
-                         ' | introns shown as connecting lines'),
+    labs(title=paste0(gene,' isoform structures (',strand_label,' strand)'),
          x='Genomic coordinate (GRCh38)',y=NULL)+
-    theme_classic(base_size=BASE_SIZE)+
-    theme(axis.text.y=element_text(size=BASE_SIZE*0.62,color='black'),
-          axis.text.x=element_text(size=BASE_SIZE*0.70),
-          plot.title=element_text(face='bold'),
-          plot.subtitle=element_text(size=BASE_SIZE*0.62),
-          panel.grid.major.x=element_line(color='grey92',linewidth=0.3))
-  save_plot(p,paste0(gene,'_isoform_structures'),w=12,
-            h=max(5.5,min(22,2.8+length(ids)*0.40)))
+    theme_cwow()+
+    theme(axis.text.y=element_text(size=BASE_SIZE-1,color='black'),
+          panel.grid.major.y=element_blank())
+  save_fig(p,paste0(gene,'_isoform_structures'),w=5,h=0.14*length(ids)+0.9)
 }
 log_msg('DONE. Outputs: ',OUT_DIR)

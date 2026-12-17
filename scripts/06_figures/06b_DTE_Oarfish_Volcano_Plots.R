@@ -1,5 +1,5 @@
 # ============================================================================
-# 06c | CWOW Oarfish DTE volcano plots — one per pairwise comparison
+# 06b | CWOW Oarfish DTE volcano plots — one per pairwise comparison
 # Run interactively in Posit Workbench. Does NOT rerun DESeq2.
 #
 # Labels per comparison (FDR < 0.05):
@@ -7,21 +7,18 @@
 #   Top 5 up by largest log2FC; top 5 down by most negative log2FC
 # Overlapping selections are labeled once. Thus <= 20 transcripts/plot.
 # These are TRANSCRIPT-level results (DTE), not gene-level DEGs.
+# Input: newest finished 04a DTE snapshot (or SNAPSHOT_NAME) + its 05b annotation.
+# Output: <DTE snapshot>/DTE_Figures/volcano_plots/. Paths/style: cwow_plot_functions.R.
 # ============================================================================
 
-suppressPackageStartupMessages({
-  library(data.table)
-  library(ggplot2)
-  library(ggrepel)
-  library(scales)
-})
+source("/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R")
+suppressPackageStartupMessages(library(ggrepel))
 
 # -------------------------- EDITABLE SETTINGS -------------------------------
-ROOT <- "/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW"
-DTE_ROOT <- file.path(ROOT, "results", "DTE_Oarfish_IsoMatchMerge")
-SNAPSHOT <- file.path(DTE_ROOT, "snapshot_20261012_194009")
-ANNOTATED <- file.path(DTE_ROOT, "DTE_with_gene_names")
-OUT <- file.path(DTE_ROOT, "DTE_Figures", "volcano_plots")
+SNAPSHOT_NAME <- NULL   # NULL = newest finished 04a snapshot; or "snapshot_<time>"
+SNAPSHOT <- dte_snapshot(SNAPSHOT_NAME)
+ANNOTATED <- file.path(SNAPSHOT, "DTE_with_gene_names")   # from 05b
+OUT <- file.path(SNAPSHOT, "DTE_Figures", "volcano_plots")
 
 FDR_CUTOFF <- 0.05
 TOP_N <- 5L
@@ -30,39 +27,24 @@ INCLUDE_TDP43 <- TRUE
 REQUIRE_GENE_NAMES <- TRUE  # fail rather than silently use unannotated DTE files
 LABEL_MISSING_SYMBOL_WITH_TRANSCRIPT_ID <- TRUE
 MAX_LABEL_OVERLAPS <- Inf
-DPI <- 300
-FIG_WIDTH <- 10
-FIG_HEIGHT <- 7.5
+FIG_WIDTH <- 3.2
+FIG_HEIGHT <- 3
 
-UP_COLOR <- "#E41A1C"
-DOWN_COLOR <- "#377EB8"
-NS_COLOR <- "#B9B9B9"
-LABEL_FONT_SIZE <- 3.3
-POINT_SIZE <- 0.75
+UP_COLOR <- up_color
+DOWN_COLOR <- down_color
+NS_COLOR <- ns_color
+LABEL_FONT_SIZE <- (font_size-2)/.pt
+POINT_SIZE <- 0.4
 POINT_ALPHA <- 0.55
 # ---------------------------------------------------------------------------
 
-stopifnot(dir.exists(SNAPSHOT))
 dir.create(OUT, recursive=TRUE, showWarnings=FALSE)
 
-comparison_labels <- c(
-  AD_vs_CONTROL="AD(AT) vs Control",
-  LBD_S_vs_CONTROL="LBD(S) vs Control",
-  LBD_AS_vs_CONTROL="LBD(AS) vs Control",
-  LBD_ATS_vs_CONTROL="LBD(ATS) vs Control",
-  LBD_S_vs_AD="LBD(S) vs AD(AT)",
-  LBD_AS_vs_AD="LBD(AS) vs AD(AT)",
-  LBD_ATS_vs_AD="LBD(ATS) vs AD(AT)",
-  LBD_AS_vs_LBD_S="LBD(AS) vs LBD(S)",
-  LBD_ATS_vs_LBD_S="LBD(ATS) vs LBD(S)",
-  LBD_ATS_vs_LBD_AS="LBD(ATS) vs LBD(AS)"
-)
-if (INCLUDE_TDP43) {
-  comparison_labels <- c(
-    comparison_labels,
-    TDP43_positive_vs_negative="TDP-43+ vs TDP-43-"
-  )
-}
+comparisons <- names(DISEASE_COMPARISONS)
+# TDP-43 only when 04a fitted it
+if (INCLUDE_TDP43 && dir.exists(file.path(SNAPSHOT,TDP43_COMPARISON)))
+  comparisons <- c(comparisons,TDP43_COMPARISON)
+comparison_labels <- setNames(comparison_label(comparisons),comparisons)
 
 read_results <- function(nm) {
   candidates <- c(
@@ -170,42 +152,42 @@ make_volcano <- function(d,selected,title_text) {
 
   n_up <- sum(d$category=="Upregulated")
   n_down <- sum(d$category=="Downregulated")
-  sub <- sprintf("FDR < %.2f | Up: %s  Down: %s | Labels: top %d/direction by FDR and log2FC",
-                 FDR_CUTOFF,comma(n_up),comma(n_down),TOP_N)
+  # Counts shown in-plot (no subtitles in the shared style)
+  count_text <- data.table(x=c(-Inf,Inf),y=Inf,hjust=c(-0.1,1.1),
+                           lab=c(paste0("Down: ",comma(n_down)),paste0("Up: ",comma(n_up))),
+                           col=c(DOWN_COLOR,UP_COLOR))
 
   p <- ggplot(d,aes(x=log2FoldChange,y=neglog10FDR))+
     geom_point(aes(color=category),size=POINT_SIZE,alpha=POINT_ALPHA,
-               na.rm=TRUE)+
+               stroke=0,na.rm=TRUE)+
     geom_hline(yintercept=-log10(FDR_CUTOFF),linetype="dashed",
-               linewidth=0.4,color="#666666")+
-    geom_vline(xintercept=0,linetype="solid",linewidth=0.3,
+               linewidth=0.3,color="#666666")+
+    geom_vline(xintercept=0,linetype="solid",linewidth=0.25,
                color="#999999")+
+    geom_text(data=count_text,aes(x=x,y=y,label=lab,hjust=hjust),vjust=1.5,
+              color=count_text$col,size=(font_size-1)/.pt,inherit.aes=FALSE)+
     scale_color_manual(
       values=c("Not significant"=NS_COLOR,"Downregulated"=DOWN_COLOR,
                "Upregulated"=UP_COLOR),
       breaks=c("Downregulated","Upregulated","Not significant"),
       drop=FALSE,name=NULL)+
-    labs(title=title_text,subtitle=sub,
+    guides(color=guide_legend(override.aes=list(size=1.5,alpha=1)))+
+    labs(title=title_text,
          x=expression(log[2]~"fold change"),
-         y=expression(-log[10]~"adjusted p-value (FDR)"))+
-    theme_classic(base_size=12)+
-    theme(plot.title=element_text(face="plain",size=15),
-          plot.subtitle=element_text(size=9,color="#555555"),
-          axis.title=element_text(face="plain"),
-          legend.position="bottom",
-          legend.text=element_text(size=10))
+         y=expression(-log[10]~"FDR"))+
+    theme_cwow()
   if (nrow(selected)) {
     p <- p+
       geom_point(data=selected,aes(x=log2FoldChange,y=neglog10FDR),
-                 inherit.aes=FALSE,size=1.5,shape=21,stroke=0.3,
+                 inherit.aes=FALSE,size=0.9,shape=21,stroke=0.25,
                  fill="white",color="black")+
       ggrepel::geom_text_repel(
         data=selected[!is.na(label)],
         aes(x=log2FoldChange,y=neglog10FDR,label=label),
         inherit.aes=FALSE,size=LABEL_FONT_SIZE,color="black",
         max.overlaps=MAX_LABEL_OVERLAPS,seed=20261013,
-        box.padding=0.35,point.padding=0.25,
-        min.segment.length=0,segment.color="#888888",
+        box.padding=0.2,point.padding=0.1,
+        min.segment.length=0,segment.color="#888888",segment.size=0.2,
         force=1.2,force_pull=0.5)
   }
   p
@@ -218,11 +200,7 @@ for (nm in names(comparison_labels)) {
   d <- read_results(nm)
   sel <- make_label_text(select_labels(d))
   p <- make_volcano(d,sel,unname(comparison_labels[[nm]]))
-  prefix <- file.path(OUT,paste0("DTE_volcano_",nm))
-  ggsave(paste0(prefix,".pdf"),plot=p,width=FIG_WIDTH,height=FIG_HEIGHT,
-         limitsize=FALSE)
-  ggsave(paste0(prefix,".png"),plot=p,width=FIG_WIDTH,height=FIG_HEIGHT,
-         dpi=DPI,bg="white",limitsize=FALSE)
+  save_plot(p,paste0("DTE_volcano_",nm),width=FIG_WIDTH,height=FIG_HEIGHT)
   fwrite(sel,file.path(OUT,paste0("DTE_volcano_selected_labels_",nm,".tsv")),
          sep="\t")
   summaries[[nm]] <- data.table(

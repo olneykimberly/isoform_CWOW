@@ -1,8 +1,9 @@
 # ============================================================================
 # CWOW | Pre-DTE technical QC, RIN, PCA, CCA and variance partition
 # Source directly in Posit Workbench. Read-only; does not alter DTE inputs.
-# INPUTS: moderate-confidence FL count matrix; CWOW cohort metadata.
-# OUTPUT: results/QC_technical_RIN_normalization_CCA
+# INPUTS: with_sr (n = 276) moderate-confidence FL count matrix; CWOW cohort
+#         metadata. Paths, cohort and plot style come from cwow_plot_functions.R.
+# OUTPUT: results/QC_technical_RIN_normalization_CCA_with_sr_n276
 # FIGURES: RIN/group violin; RIN associations; normalization diagnostics with
 # outlier IDs; PCA by group, sex, SMRT cell and quantitative traits; group-wise
 # Kruskal-Wallis violins; CCA of expression PC1-10 versus clinical variables;
@@ -14,32 +15,23 @@
 # Pathology variables are exploratory correlates, not automatic DTE covariates.
 # ============================================================================
 suppressPackageStartupMessages({
-  library(data.table); library(ggplot2); library(DESeq2); library(matrixStats); library(jsonlite); library(readxl)
+  library(DESeq2); library(matrixStats); library(jsonlite); library(readxl)
 })
-BASE <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/results/isomatch_outputs'
-COUNTS <- file.path(BASE,'04_confidence_filter_rescuedLR_274','moderate','CWOW_274_rescuedLR.confidence_filtered.counts.tsv.gz')
-METADATA <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/CWOW_full_long_read_cohort_n276.csv'
-OUT <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/results/QC_technical_RIN_normalization_CCA/'
-RNA_SAMPLES_XLSX <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/metadata/CWOW_Original_RNA_Samples.xlsx'
-JSON_DIR <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/output/jsons'
+# Shared paths, cohort (EXPECTED_SAMPLE_IDS), colors, theme_cwow() and save_plot()
+source('/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R')
+COUNTS <- confidence_filter_file('confidence_filtered.counts.tsv.gz')
+OUT <- file.path(RESULTS_DIR, paste0('QC_technical_RIN_normalization_CCA_', RUN_TAG))
+RNA_SAMPLES_XLSX <- file.path(ROOT, 'metadata/CWOW_Original_RNA_Samples.xlsx')
+JSON_DIR <- file.path(ROOT, 'scripts/output/jsons')
 MIN_FL <- 5L; MIN_SAMPLES <- 5L; TOP_VARIABLE <- 2000L
 VARPART_TRANSCRIPTS <- 10000L; RUN_VARPART <- TRUE
-GROUP_LEVELS <- c('CONTROL','AD','LBD_S','LBD_AS','LBD_ATS')
-GROUP_LABELS <- c('Control','AD(AT)','LBD(S)','LBD(AS)','LBD(ATS)')
-GROUP_COLORS <- c('Control'='#377EB8','AD(AT)'='#E41A1C','LBD(S)'='#6A3D9A','LBD(AS)'='#9E9AC8','LBD(ATS)'='#636363')
-SEX_COLORS <- c('Female'='#8A5DB7','Male'='#E99545')
-for(p in c(COUNTS,METADATA,RNA_SAMPLES_XLSX)) if(!file.exists(p)) stop('Missing input: ',p)
+for(p in c(COUNTS,METADATA,RNA_SAMPLES_XLSX)) if(!file.exists(p)) stop('Missing input: ',p,
+  if(p==COUNTS) '\nRun the with_sr cohort confidence filter first.' else '')
 if(!dir.exists(JSON_DIR)) stop('Missing JSON directory: ',JSON_DIR)
 dir.create(OUT,recursive=TRUE,showWarnings=FALSE)
 write_tab <- function(x,n) fwrite(x,file.path(OUT,n),sep='\t',na='NA')
-save_plot <- function(p,n,w=9,h=6) {
-  ggsave(file.path(OUT,paste0(n,'.png')),p,width=w,height=h,dpi=300,bg='white',limitsize=FALSE)
-  ggsave(file.path(OUT,paste0(n,'.pdf')),p,width=w,height=h,bg='white',limitsize=FALSE)
-  message('Saved ',n)
-}
-base_theme <- theme_bw(base_size=12)+theme(plot.title=element_text(face='bold'),axis.text.x=element_text(angle=25,hjust=1))
-scale_group_fill <- function() scale_fill_manual(values=GROUP_COLORS,drop=FALSE)
-scale_group_color <- function() scale_color_manual(values=GROUP_COLORS,drop=FALSE)
+# Text annotations inside plots match the 8 pt theme
+annot_size <- (font_size-1)/.pt
 num <- function(x) suppressWarnings(as.numeric(as.character(x)))
 # Metadata: retain original columns, normalize labels and construct plot ID.
 md <- fread(METADATA,check.names=FALSE)
@@ -51,8 +43,7 @@ if(anyDuplicated(md$sample_id)) stop('Duplicate metadata sample IDs')
 required <- c('group','Gender','Tapestation_DIN_or_RIN','Brain.wt','PMI','Braak.NFT','Thal.amyloid','Cing.LB','Age','SMRTcell_ID')
 if(length(setdiff(required,names(md)))) stop('Missing metadata fields: ',paste(setdiff(required,names(md)),collapse=', '))
 md[,group_code:=toupper(gsub('-','_',trimws(as.character(group))))]
-if(any(!md$group_code%in%GROUP_LEVELS,na.rm=TRUE)) stop('Unexpected disease-group labels')
-md[,group:=factor(group_code,levels=GROUP_LEVELS,labels=GROUP_LABELS)]
+md[,group:=as_group_factor(group_code)]
 md[,sex:=fcase(toupper(trimws(as.character(Gender)))%in%c('F','FEMALE','XX'),'Female',toupper(trimws(as.character(Gender)))%in%c('M','MALE','XY'),'Male',default=NA_character_)]
 md[,sex:=factor(sex,levels=c('Female','Male'))]
 for(pair in list(c('Brain.wt','Brain_weight'),c('Braak.NFT','Braak'),c('Thal.amyloid','Thal'),c('Cing.LB','CingLB'))) md[,(pair[2]):=num(get(pair[1]))]
@@ -163,7 +154,8 @@ if(names(raw)[1]!='transcript_id') stop('First count column must be transcript_i
 ids <- as.character(raw$transcript_id)
 if(anyDuplicated(ids)) stop('Duplicate transcript IDs')
 samples <- names(raw)[-1L]
-if(length(samples)!=274L) warning('Expected 274 samples; found ',length(samples))
+if(!setequal(samples,EXPECTED_SAMPLE_IDS)) stop('Count samples (n = ',length(samples),') differ from the ',
+  EXPECTED_SAMPLES,'-sample merge manifest; absent: ',paste(head(setdiff(EXPECTED_SAMPLE_IDS,samples),10),collapse=', '))
 md <- md[match(samples,sample_id)]
 if(anyNA(md$sample_id)) stop('Count samples lack metadata: ',paste(head(samples[is.na(md$sample_id)],10),collapse=', '))
 stopifnot(identical(md$sample_id,samples))
@@ -174,7 +166,7 @@ md[,`:=`(total_FL=colSums(counts),detected_transcripts=colSums(counts>0),detecte
 # Comprehensive reusable cohort metadata: original n276 CSV columns unchanged,
 # plus authoritative workbook RIN, BOTH SMRT RGIDs, read-group/run/library
 # descriptors, matching diagnostics, and expression QC. One row per original
-# cohort record (including records not present in the 274-sample count matrix).
+# cohort record (including any records not present in the count matrix).
 # Avoid overwriting original fields such as group, Gender, SMRTcell_ID, or
 # Tapestation_DIN_or_RIN. The corrected RIN is an ADDITIONAL column.
 aug_cols <- c('sample_id','npid_rin_key','RIN','RIN_cohort_original',
@@ -217,8 +209,9 @@ metadata_full <- cbind(copy(md_original),aug[,..new_cols])
 stopifnot(nrow(metadata_full)==nrow(md_original),
           identical(metadata_full$sample_id,md_original$sample_id))
 write_tab(metadata_full,'CWOW_n276_metadata_RIN_SMRTcell_RGID_augmented.tsv')
+# Read by 03b; n = samples in the count matrix
 write_tab(metadata_full[in_count_matrix==TRUE],
-          'CWOW_n274_DTE_metadata_RIN_SMRTcell_RGID_augmented.tsv')
+          paste0('CWOW_n',length(samples),'_DTE_metadata_RIN_SMRTcell_RGID_augmented.tsv'))
 write_tab(md,'matched_sample_metadata_and_yield.tsv')
 vars <- c('RIN','Brain_weight','PMI','Age','Braak','Thal','CingLB','total_FL','detected_transcripts')
 write_tab(data.table(variable=vars,n_available=vapply(md[,..vars],function(x)sum(is.finite(x)),integer(1)),n_missing=vapply(md[,..vars],function(x)sum(!is.finite(x)),integer(1))),'metadata_missingness.tsv')
@@ -245,25 +238,26 @@ kw_violin <- function(d,y,ylab,stem) {
   male <- kw_test(z[sex=='Male'],y,'Male')
   KW_RESULTS[[length(KW_RESULTS)+1L]] <<- rbindlist(list(overall,female,male),fill=TRUE)
   p <- ggplot(z,aes(group,.data[[y]],fill=group))+
-    geom_violin(alpha=.52,trim=FALSE,na.rm=TRUE)+
-    geom_boxplot(width=.15,outlier.shape=NA,fill='white',alpha=.65)+
-    geom_jitter(width=.11,size=1,alpha=.48)+scale_group_fill()+base_theme+
-    theme(legend.position='none',plot.subtitle=element_text(face='bold',size=12))+
-    labs(title=ylab,subtitle=p_text(overall$p),x=NULL,y=ylab)
-  save_plot(p,stem,10,6)
+    geom_violin(alpha=.5,trim=FALSE,na.rm=TRUE,linewidth=.25)+
+    geom_boxplot(width=.15,outlier.shape=NA,fill='white',alpha=.65,linewidth=.25)+
+    geom_jitter(width=.11,size=point_size,alpha=.5)+scale_fill_group()+
+    annotate('text',x=-Inf,y=Inf,label=p_text(overall$p),hjust=-.05,vjust=1.3,size=annot_size)+
+    scale_y_continuous(expand=expansion(mult=c(.05,.15)))+
+    theme_cwow()+theme_rotate_x()+theme(legend.position='none')+
+    labs(title=ylab,x=NULL,y=ylab)
+  save_plot(p,stem,width=3.2,height=2.3)
   z2 <- z[!is.na(sex)]
   sex_labels <- rbindlist(list(female,male))[,.(sex=factor(stratum,levels=c('Female','Male')),label=p_text(p))]
-  sex_labels[,`:=`(group=factor('Control',levels=GROUP_LABELS),y_position=Inf)]
   p2 <- ggplot(z2,aes(group,.data[[y]],fill=group))+
-    geom_violin(alpha=.52,trim=FALSE,na.rm=TRUE)+
-    geom_boxplot(width=.15,outlier.shape=NA,fill='white',alpha=.65)+
-    geom_jitter(width=.12,size=.8,alpha=.45)+facet_wrap(~sex)+scale_group_fill()+
-    geom_text(data=sex_labels,aes(x=group,y=y_position,label=label),inherit.aes=FALSE,
-              hjust=0,vjust=1.4,fontface='bold',size=3.6)+
+    geom_violin(alpha=.5,trim=FALSE,na.rm=TRUE,linewidth=.25)+
+    geom_boxplot(width=.15,outlier.shape=NA,fill='white',alpha=.65,linewidth=.25)+
+    geom_jitter(width=.12,size=point_size,alpha=.5)+facet_wrap(~sex)+scale_fill_group()+
+    geom_text(data=sex_labels,aes(x=-Inf,y=Inf,label=label),inherit.aes=FALSE,
+              hjust=-.05,vjust=1.3,size=annot_size)+
     scale_y_continuous(expand=expansion(mult=c(.05,.15)))+
-    base_theme+theme(legend.position='none')+
+    theme_cwow()+theme_rotate_x()+theme(legend.position='none')+
     labs(title=paste(ylab,'by sex'),x=NULL,y=ylab)
-  save_plot(p2,paste0(stem,'_by_sex'),13,6)
+  save_plot(p2,paste0(stem,'_by_sex'),width=5,height=2.3)
 }
 kw_violin(md,'RIN','RNA integrity (RIN)','Figure_01_RIN_by_group')
 for(z in c('Brain_weight','PMI','Age','total_FL','detected_transcripts','Braak','Thal','CingLB'))
@@ -273,8 +267,10 @@ kw_all[,FDR_BH:=p.adjust(p,method='BH')]
 write_tab(kw_all,'Kruskal_Wallis_all_variables_overall_and_by_sex.tsv')
 for(z in c('total_FL','detected_transcripts','Brain_weight','PMI')) {
   d <- md[is.finite(RIN)&is.finite(get(z))]
-  p <- ggplot(d,aes(RIN,.data[[z]],color=group))+geom_point(alpha=.7)+geom_smooth(method='lm',se=FALSE,linewidth=.6)+scale_group_color()+base_theme+labs(title=paste('RIN versus',z),x='RIN',y=if(z=='Brain_weight')'Brain weight (g)' else z)
-  save_plot(p,paste0('Figure_02_RIN_vs_',z))
+  p <- ggplot(d,aes(RIN,.data[[z]],color=group))+geom_point(size=point_size,alpha=point_alpha)+
+    geom_smooth(method='lm',formula=y~x,se=FALSE,linewidth=line_width)+scale_color_group(name=NULL)+
+    theme_cwow(legend_position='right')+labs(title=paste('RIN versus',z),x='RIN',y=if(z=='Brain_weight')'Brain weight (g)' else z)
+  save_plot(p,paste0('Figure_02_RIN_vs_',z),width=3.5,height=2.5)
 }
 rin_cor <- rbindlist(lapply(c('total_FL','detected_transcripts','Brain_weight','PMI','Braak','Thal','CingLB'),function(z){d<-md[is.finite(RIN)&is.finite(get(z))];if(nrow(d)<5)return(data.table(variable=z,n=nrow(d),rho=NA_real_,p=NA_real_));v<-suppressWarnings(cor.test(d$RIN,d[[z]],method='spearman',exact=FALSE));data.table(variable=z,n=nrow(d),rho=unname(v$estimate),p=v$p.value)}))
 rin_cor[,padj:=p.adjust(p,'BH')];write_tab(rin_cor,'RIN_spearman_associations.tsv')
@@ -301,16 +297,18 @@ label_outliers <- function(d,columns,stem) {
 }
 plot_norm <- function(d,x,y,stem,title,xlab,ylab) {
   z <- label_outliers(d,c(x,y),stem)
-  p <- ggplot(z,aes(x=.data[[x]],y=.data[[y]],color=group))+geom_point(size=2,alpha=.85)+scale_x_log10()+scale_y_log10()+scale_group_color()+base_theme+labs(title=title,x=xlab,y=ylab)
+  p <- ggplot(z,aes(x=.data[[x]],y=.data[[y]],color=group))+geom_point(size=point_size,alpha=point_alpha)+
+    scale_x_log10()+scale_y_log10()+scale_color_group(name=NULL)+theme_cwow(legend_position='right')+
+    labs(title=title,x=xlab,y=ylab)
   labs <- z[is_outlier==TRUE]
   if(nrow(labs)) {
-    if(requireNamespace('ggrepel',quietly=TRUE)) p<-p+ggrepel::geom_text_repel(data=labs,aes(label=NPID_group),size=3,max.overlaps=Inf,show.legend=FALSE)
-    else p<-p+geom_text(data=labs,aes(label=NPID_group),hjust=-.1,vjust=-.6,size=3,show.legend=FALSE)
+    if(requireNamespace('ggrepel',quietly=TRUE)) p<-p+ggrepel::geom_text_repel(data=labs,aes(label=NPID_group),size=(font_size-2)/.pt,segment.size=.2,max.overlaps=Inf,show.legend=FALSE)
+    else p<-p+geom_text(data=labs,aes(label=NPID_group),hjust=-.1,vjust=-.6,size=(font_size-2)/.pt,show.legend=FALSE)
   }
-  save_plot(p,stem,10,7)
+  save_plot(p,stem,width=3.5,height=2.5)
 }
-plot_norm(size_dt,'library_FL_QC','size_factor_poscounts','Figure_03_size_factor_vs_FL','Positive-count normalization versus FL library size','QC FL support','DESeq2 poscounts size factor')
-if(!is.null(ratio)) plot_norm(size_dt,'size_factor_ratio','size_factor_poscounts','Figure_04_ratio_vs_poscounts','DESeq2 normalization comparison','Ratio size factor','Poscounts size factor')
+plot_norm(size_dt,'library_FL_QC','size_factor_poscounts','Figure_03_size_factor_vs_FL','Size factor vs FL library size','QC FL support','DESeq2 poscounts size factor')
+if(!is.null(ratio)) plot_norm(size_dt,'size_factor_ratio','size_factor_poscounts','Figure_04_ratio_vs_poscounts','DESeq2 size factor comparison','Ratio size factor','Poscounts size factor')
 # PCA on the most variable log2(poscounts-normalized FL+1) transcripts.
 logmat <- log2(sweep(qc,2,pos,'/')+1)
 rv <- rowVars(logmat);top <- order(rv,decreasing=TRUE)[seq_len(min(TOP_VARIABLE,length(rv)))]
@@ -322,11 +320,15 @@ score <- copy(md);score <- cbind(score,as.data.table(pcs$x))
 write_tab(score,'sample_PCA_scores_and_metadata.tsv')
 pca_plot <- function(z,stem) {
   d <- score[!is.na(PC1)&!is.na(PC2)]
-  p <- ggplot(d,aes(PC1,PC2,color=.data[[z]]))+geom_point(size=2,alpha=.85)+base_theme+labs(title=paste('Expression PCA:',z),x=sprintf('PC1 (%.1f%%)',explained[1]),y=sprintf('PC2 (%.1f%%)',explained[2]),color=z)
-  if(z=='group')p<-p+scale_group_color()
-  if(z=='sex')p<-p+scale_color_manual(values=SEX_COLORS,drop=FALSE)
-  if(z%in%c('RIN','Brain_weight','Braak','Thal','CingLB','Age','PMI'))p<-p+scale_color_viridis_c(na.value='grey80')
-  save_plot(p,stem)
+  p <- ggplot(d,aes(PC1,PC2,color=.data[[z]]))+geom_point(size=point_size,alpha=point_alpha)+
+    theme_cwow(legend_position='right')+
+    labs(title=paste('Expression PCA:',z),x=sprintf('PC1 (%.1f%%)',explained[1]),y=sprintf('PC2 (%.1f%%)',explained[2]),color=NULL)
+  if(z=='group')p<-p+scale_color_group()
+  if(z=='sex')p<-p+scale_color_sex()
+  if(z%in%c('RIN','Brain_weight','Braak','Thal','CingLB','Age','PMI'))p<-p+scale_color_viridis_c(na.value='grey80')+labs(color=z)
+  # High-cardinality technical labels (SMRT cell, run pair): legend would dwarf the panel
+  if(is.factor(d[[z]]) && nlevels(droplevels(d[[z]]))>12) p<-p+theme(legend.position='none')
+  save_plot(p,stem,width=3.5,height=2.5)
 }
 for(z in c('group','sex','SMRTcell_ID','run_pair','RIN','Brain_weight','Braak','Thal','CingLB','Age','PMI'))pca_plot(z,paste0('Figure_05_PCA_',z))
 pc_associations <- rbindlist(lapply(paste0('PC',1:10),function(axis){rbindlist(lapply(vars,function(z){d<-score[is.finite(get(axis))&is.finite(get(z))];if(nrow(d)<8)return(data.table(PC=axis,variable=z,n=nrow(d),rho=NA_real_,p=NA_real_));v<-suppressWarnings(cor.test(d[[axis]],d[[z]],method='spearman',exact=FALSE));data.table(PC=axis,variable=z,n=nrow(d),rho=unname(v$estimate),p=v$p.value)}))}))
@@ -349,12 +351,14 @@ heat[,`:=`(row_i=match(as.character(row),clinical_names),col_i=match(as.characte
 heat <- heat[row_i<col_i]
 heat[,`:=`(row=factor(as.character(row),levels=rev(clinical_names)),column=factor(as.character(column),levels=clinical_names))]
 p <- ggplot(heat,aes(column,row,fill=rho))+
-  geom_tile(color='white',linewidth=.7)+geom_text(aes(label=ifelse(is.na(rho),'NA',sprintf('%.2f',rho))),size=3.4)+
-  scale_fill_gradient2(low='#377EB8',mid='white',high='#B2182B',midpoint=0,limits=c(-1,1),na.value='grey90')+
-  coord_fixed()+theme_minimal(base_size=12)+
-  theme(panel.grid=element_blank(),axis.title=element_blank(),axis.text.x=element_text(angle=50,hjust=0,vjust=0),axis.text.y=element_text(color='black'),legend.title=element_blank())+
-  labs(title='Clinical and neuropathology correlations',subtitle='Pairwise-complete Spearman rho; categorical codes are exploratory')
-save_plot(p,'Figure_10_clinical_neuropathology_triangular_correlations',11,8)
+  geom_tile(color='white',linewidth=.5)+geom_text(aes(label=ifelse(is.na(rho),'NA',sprintf('%.2f',rho))),size=(font_size-2)/.pt)+
+  scale_fill_gradient2(low=down_color,mid='white',high=up_color,midpoint=0,limits=c(-1,1),na.value='grey90')+
+  scale_x_discrete(position='top')+coord_fixed()+theme_cwow(legend_position='right')+
+  theme(panel.grid=element_blank(),panel.border=element_blank(),axis.ticks=element_blank(),
+        axis.text.x=element_text(angle=45,hjust=0,vjust=0),legend.title=element_blank())+
+  # Pairwise-complete Spearman rho; group/sex codes are exploratory
+  labs(title='Clinical and neuropathology correlations',x=NULL,y=NULL)
+save_plot(p,'Figure_10_clinical_neuropathology_triangular_correlations',width=4,height=3.5)
 # CCA: PC1-10 versus clinical/pathology measurements; complete-case only.
 cca_pc <- paste0('PC',1:10);cca_vars <- c('RIN','Brain_weight','PMI','Age','Braak','Thal','CingLB')
 cc <- score[complete.cases(score[,c(cca_pc,cca_vars),with=FALSE])]
@@ -370,12 +374,19 @@ if(nrow(cc)>max(30L,2L*(length(cca_pc)+length(cca_vars)))) {
     write_tab(cc,'CCA_sample_scores.tsv')
     write_tab(data.table(axis=seq_along(fit$cor),canonical_correlation=fit$cor),'CCA_correlations.tsv')
     write_tab(data.table(variable=colnames(Y),axis1=fit$ycoef[,1],axis2=fit$ycoef[,2]),'CCA_metadata_coefficients.tsv')
-    p<-ggplot(cc,aes(CCA_expression_1,CCA_expression_2,color=group))+geom_point(size=2,alpha=.8)+scale_group_color()+base_theme+labs(title='CCA: expression PC1-10 versus clinical and neuropathology variables',subtitle=paste('Complete cases:',nrow(cc),'| exploratory, unadjusted'),x='Expression canonical variate 1',y='Expression canonical variate 2')
-    save_plot(p,'Figure_06_CCA_expression_scores',10,7)
+    # Complete cases only; exploratory, unadjusted
+    p<-ggplot(cc,aes(CCA_expression_1,CCA_expression_2,color=group))+geom_point(size=point_size,alpha=point_alpha)+
+      scale_color_group(name=NULL)+theme_cwow(legend_position='right')+
+      labs(title=paste0('CCA: expression PCs vs clinical (n = ',nrow(cc),')'),x='Expression canonical variate 1',y='Expression canonical variate 2')
+    save_plot(p,'Figure_06_CCA_expression_scores',width=3.5,height=2.5)
     # Pairwise PC-clinical correlations, annotated in a readable rectangular heatmap.
     cor_mat<-cor(X,Y,method='spearman');heat<-as.data.table(as.table(cor_mat));setnames(heat,c('PC','variable','rho'))
-    p<-ggplot(heat,aes(variable,PC,fill=rho))+geom_tile(color='white')+geom_text(aes(label=sprintf('%.2f',rho)),size=3)+scale_fill_gradient2(low='#3D75AD',mid='white',high='#C35D57',midpoint=0,limits=c(-1,1))+base_theme+labs(title='Spearman correlations: expression PC1-10 and clinical measures',x=NULL,y=NULL)
-    save_plot(p,'Figure_08_PC1_10_clinical_correlation_heatmap',11,7)
+    heat[,PC:=factor(as.character(PC),levels=rev(cca_pc))]
+    p<-ggplot(heat,aes(variable,PC,fill=rho))+geom_tile(color='white',linewidth=.3)+geom_text(aes(label=sprintf('%.2f',rho)),size=(font_size-2)/.pt)+
+      scale_fill_gradient2(low=down_color,mid='white',high=up_color,midpoint=0,limits=c(-1,1),name='rho')+
+      theme_cwow(legend_position='right')+theme_rotate_x()+theme(panel.grid=element_blank())+
+      labs(title='Expression PCs vs clinical (Spearman)',x=NULL,y=NULL)
+    save_plot(p,'Figure_08_PC1_10_clinical_correlation_heatmap',width=4,height=3.2)
   }else warning('CCA skipped: rank-deficient input')
 }else warning('CCA skipped: insufficient complete cases')
 # Per-transcript variance partition: fixed effects (variancePartition::fitExtractVarPartModel).
@@ -409,13 +420,17 @@ if(RUN_VARPART) {
       if(!is.null(vp)) {
         write_tab(data.table(transcript_id=rownames(vp),as.data.table(vp)),'variance_partition_transcripts.tsv')
         vp_long<-melt(data.table(transcript_id=rownames(vp),as.data.table(vp)),id.vars='transcript_id',variable.name='term',value.name='fraction')
-        p<-ggplot(vp_long,aes(term,100*fraction,fill=term))+geom_violin(trim=FALSE,alpha=.65)+geom_boxplot(width=.13,fill='white',outlier.shape=NA)+base_theme+theme(legend.position='none')+labs(title='Per-transcript variance partition',subtitle=paste(nrow(vp),'high-variance transcripts; complete-case fixed-effects model'),x=NULL,y='Variance explained (%)')
-        save_plot(p,'Figure_09_variance_partition',11,7)
+        # Top high-variance transcripts; complete-case fixed-effects model
+        p<-ggplot(vp_long,aes(term,100*fraction))+geom_violin(trim=FALSE,fill='#4F83B6',alpha=.5,linewidth=.25)+
+          geom_boxplot(width=.13,fill='white',outlier.shape=NA,linewidth=.25)+
+          theme_cwow()+theme_rotate_x()+
+          labs(title=paste0('Variance partition (',format(nrow(vp),big.mark=','),' transcripts)'),x=NULL,y='Variance explained (%)')
+        save_plot(p,'Figure_09_variance_partition',width=3.5,height=2.5)
         write_tab(vp_long[,.(median_percent=100*median(fraction,na.rm=TRUE),mean_percent=100*mean(fraction,na.rm=TRUE)),by=term],'variance_partition_summary.tsv')
       }
     } else warning('Variance partition skipped: insufficient samples or group/sex levels')
   }
 }
-writeLines(c(paste('Count matrix:',COUNTS),paste('Metadata:',METADATA),paste('RIN workbook:',RNA_SAMPLES_XLSX),paste('JSON directory:',JSON_DIR),paste('Output:',OUT),'SMRT read groups: 2 per donor expected; raw RGIDs and PacBio runs exported as long and wide TSV; multi-membership is not a simple DESeq2 batch factor','PCA: log2(poscounts-normalized FL+1), top-variable transcripts','RIN is exclusively from the original RNA samples workbook (DCL Patient ID); missing values remain NA','KW overall and sex-stratified tests with BH-adjusted p-values in consolidated TSV','Triangular clinical Spearman correlation heatmap is distinct from canonical CCA','CCA exploratory; pathology not adjusted from DTE',paste('Variance partition fixed effects, top',VARPART_TRANSCRIPTS,'high-variance transcripts'), 'Augmented metadata preserves all original n276 columns and adds workbook RIN plus JSON RGIDs'),file.path(OUT,'analysis_notes.txt'))
+writeLines(c(paste('Count matrix:',COUNTS),paste('Metadata:',METADATA),paste('RIN workbook:',RNA_SAMPLES_XLSX),paste('JSON directory:',JSON_DIR),paste('Output:',OUT),'SMRT read groups: 2 per donor expected; raw RGIDs and PacBio runs exported as long and wide TSV; multi-membership is not a simple DESeq2 batch factor','PCA: log2(poscounts-normalized FL+1), top-variable transcripts','RIN is exclusively from the original RNA samples workbook (DCL Patient ID); missing values remain NA','KW overall and sex-stratified tests with BH-adjusted p-values in consolidated TSV','Triangular clinical Spearman correlation heatmap is distinct from canonical CCA','CCA exploratory; pathology not adjusted from DTE',paste('Variance partition fixed effects, top',VARPART_TRANSCRIPTS,'high-variance transcripts'), 'Augmented metadata preserves all original cohort CSV columns and adds workbook RIN plus JSON RGIDs'),file.path(OUT,'analysis_notes.txt'))
 writeLines(capture.output(sessionInfo()),file.path(OUT,'sessionInfo.txt'))
 message('Complete: ',OUT)

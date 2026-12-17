@@ -6,15 +6,19 @@
 # prevalence filtering on unrounded estimates. Keep this approximation explicit.
 # One full-cohort fit for 10 disease contrasts; TDP-43 is a SEPARATE fit.
 # IMPORTANT: partial-cohort results are preliminary; rerun when cohort completes.
+# Cohort: with_sr (n = 276) merge manifest. Only Oarfish quants made against the
+# CURRENT merged GTF are used (older quants belong to a previous merge whose
+# ISOMT IDs denote different transcripts); see oarfish_quant_manifest().
+# Writes globally_retained_estimated_counts.rds, used by 04b (satuRn DTU).
+# Paths and cohort come from cwow_plot_functions.R.
 
 # ---------------------------- EDITABLE SETTINGS --------------------------
-PREMERGE_DIR <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/grandcanyon/results'
-BASE <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/results/isomatch_outputs'
-MAP_FILE <- file.path(BASE, '04_confidence_filter_rescuedLR_274', 'moderate',
-                      'CWOW_274_rescuedLR.transcript_to_gene.tsv.gz')
-METADATA_FILE <- file.path(dirname(BASE), 'QC_technical_RIN_normalization_CCA',
-                           'CWOW_n274_DTE_metadata_RIN_SMRTcell_RGID_augmented.tsv')
-OUT_ROOT <- file.path(dirname(BASE), 'DTE_Oarfish_IsoMatchMerge')
+source('/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R')
+MAP_FILE <- confidence_filter_file('transcript_to_gene.tsv.gz')
+# Augmented metadata written by 03a
+METADATA_FILE <- file.path(RESULTS_DIR, paste0('QC_technical_RIN_normalization_CCA_', RUN_TAG),
+                           paste0('CWOW_n', EXPECTED_SAMPLES, '_DTE_metadata_RIN_SMRTcell_RGID_augmented.tsv'))
+OUT_ROOT <- DTE_ROOT  # from cwow_plot_functions.R
 MIN_EST_COUNTS <- 5
 MIN_SAMPLES <- 10L
 FDR <- 0.05
@@ -30,9 +34,8 @@ RESULTS_CHUNK_SIZE <- 5000L
 SNAPSHOT_LABEL <- format(Sys.time(), '%Y%m%d_%H%M%S')
 # -------------------------------------------------------------------------
 
-for (p in c('data.table', 'DESeq2', 'BiocParallel'))
+for (p in c('DESeq2', 'BiocParallel'))
   if (!requireNamespace(p, quietly=TRUE)) stop('Install required package: ',p)
-suppressPackageStartupMessages(library(data.table))
 suppressPackageStartupMessages(library(DESeq2))
 suppressPackageStartupMessages(library(BiocParallel))
 if (.Platform$OS.type != 'unix') stop('8-worker MulticoreParam requires a Unix/Linux R session')
@@ -40,7 +43,9 @@ if (N_CPUS < 1L) stop('N_CPUS must be >= 1')
 BP <- MulticoreParam(workers=as.integer(N_CPUS), progressbar=FALSE, stop.on.error=TRUE)
 # Parallelization is applied to DESeq2 model fits, not the checkpointed results chunks.
 for (p in c(PREMERGE_DIR, MAP_FILE, METADATA_FILE))
-  if (!file.exists(p)) stop('Missing input: ',p)
+  if (!file.exists(p)) stop('Missing input: ',p,
+    if (p==MAP_FILE) '\nRun the with_sr cohort confidence filter first.' else
+    if (p==METADATA_FILE) '\nRun 03a_PreDTE_covariate_assessment.R first.' else '')
 OUT <- if (is.null(RESUME_SNAPSHOT_DIR)) file.path(OUT_ROOT, paste0('snapshot_', SNAPSHOT_LABEL)) else RESUME_SNAPSHOT_DIR
 if (is.null(RESUME_SNAPSHOT_DIR) && dir.exists(OUT)) stop('Snapshot output already exists: ',OUT)
 if (!is.null(RESUME_SNAPSHOT_DIR) && !dir.exists(OUT)) stop('Resume snapshot directory missing: ',OUT)
@@ -92,20 +97,9 @@ mem <- function(label) {
   x <- gc()
   log_msg(label, ' | Vcells used=',round(x['Vcells','used']/1024^2,1),' million')
 }
-GROUPS <- c('CONTROL','AD','LBD_S','LBD_AS','LBD_ATS')
-GROUP_LABELS <- c(CONTROL='Control',AD='AD(AT)',LBD_S='LBD(S)',
-                  LBD_AS='LBD(AS)',LBD_ATS='LBD(ATS)')
-comparisons <- list(
-  AD_vs_CONTROL=c('AD','CONTROL'),
-  LBD_S_vs_CONTROL=c('LBD_S','CONTROL'),
-  LBD_AS_vs_CONTROL=c('LBD_AS','CONTROL'),
-  LBD_ATS_vs_CONTROL=c('LBD_ATS','CONTROL'),
-  LBD_S_vs_AD=c('LBD_S','AD'),
-  LBD_AS_vs_AD=c('LBD_AS','AD'),
-  LBD_ATS_vs_AD=c('LBD_ATS','AD'),
-  LBD_AS_vs_LBD_S=c('LBD_AS','LBD_S'),
-  LBD_ATS_vs_LBD_S=c('LBD_ATS','LBD_S'),
-  LBD_ATS_vs_LBD_AS=c('LBD_ATS','LBD_AS'))
+GROUPS <- group_levels          # from cwow_plot_functions.R
+GROUP_LABELS <- group_labels
+comparisons <- DISEASE_COMPARISONS   # 10 pairwise contrasts, cwow_plot_functions.R
 clean_pair <- function(x) {
   if (is.na(x) || !nzchar(trimws(x))) return(NA_character_)
   v <- trimws(strsplit(x,';',fixed=TRUE)[[1]])
@@ -128,32 +122,19 @@ read_quant <- function(path) {
       any(q$estimated_count<0)) stop('Invalid Oarfish quantification: ',path)
   q
 }
+# IsoMatch Oarfish quants for the merge-manifest samples. Quants older than the
+# current merged GTF, missing or empty files are excluded and listed.
 find_quant <- function() {
-  ff <- list.files(PREMERGE_DIR,recursive=TRUE,full.names=TRUE,
-                   pattern='\\.CWOWSamplesCohort_merged\\.quant$')
-  ff <- ff[file.exists(ff) & !dir.exists(ff)]
-  # Also accept .quant directories with a tabular quant file.
-  dd <- list.dirs(PREMERGE_DIR,recursive=TRUE,full.names=TRUE)
-  dd <- dd[grepl('\\.CWOWSamplesCohort_merged\\.quant$',dd)]
-  for (d in dd) {
-    candidates <- file.path(d,c('quant.sf','quant.tsv','abundance.tsv'))
-    candidates <- candidates[file.exists(candidates)]
-    if (length(candidates)) ff <- c(ff,candidates[1])
-  }
-  ff <- unique(ff)
-  if (!length(ff)) stop('No completed IsoMatch Oarfish .quant files found in ',PREMERGE_DIR)
-  nm <- basename(ff)
-  nested <- nm %in% c('quant.sf','quant.tsv','abundance.tsv')
-  nm[nested] <- basename(dirname(ff[nested]))
-  sample <- sub('\\.CWOWSamplesCohort_merged\\.quant$','',nm)
-  z <- data.table(sample_id=sample,path=ff,size=file.info(ff)$size,
-                  modified=file.info(ff)$mtime)
-  z <- z[!is.na(size) & size>0]
-  setorder(z,sample_id,-modified)
-  if (anyDuplicated(z$sample_id)) {
-    log_msg('WARNING duplicate quant files: newest selected for each sample')
-    z <- unique(z,by='sample_id')
-  }
+  if (!EXPECTED_SAMPLES) stop('No merged samples: merge manifest missing (', MANIFEST, ')')
+  z <- oarfish_quant_manifest(OARFISH_ISOMATCH_REF)
+  fwrite(z, file.path(OUT,'quant_file_status.tsv'), sep='\t')
+  st <- z[, .N, by=status]
+  log_msg('IsoMatch quant status: ', paste(st$status, st$N, sep=':', collapse='; '))
+  if (any(z$status=='older_than_current_merged_GTF'))
+    log_msg('WARNING ', sum(z$status=='older_than_current_merged_GTF'),
+            ' quant files predate ', MERGED_GTF, ' and are EXCLUDED; re-run Oarfish against the current merge.')
+  z <- z[status=='ok']
+  if (!nrow(z)) stop('No usable IsoMatch Oarfish quants for the current merge; see quant_file_status.tsv')
   z
 }
 check_design <- function(md,form) {
@@ -268,6 +249,8 @@ run_all <- function() {
   meta[run_map,on='run_pair_original',run_pair:=i.run_pair]
   fwrite(run_map,file.path(OUT,'run_pair_safe_label_mapping.tsv'),sep='\t')
   if (anyDuplicated(meta$sample_id)) stop('Duplicate metadata IDs')
+  if (!setequal(meta$sample_id,EXPECTED_SAMPLE_IDS)) stop('03a metadata samples (n = ',nrow(meta),
+    ') differ from the ',EXPECTED_SAMPLES,'-sample merge manifest; rerun 03a')
   if (any(!meta$group %in% GROUPS) || any(!meta$sex %in% c('XX','XY'))) stop('Invalid group/sex metadata')
   manifest <- timed('Discover Oarfish quant files',find_quant())
   manifest <- manifest[sample_id %in% meta$sample_id]
@@ -311,10 +294,16 @@ run_all <- function() {
                     min_samples=MIN_SAMPLES),
          file.path(OUT,'global_filter_summary.tsv'),sep='\t')
   if (n_keep==0L) stop('No transcripts passed global filter')
-  if (n_keep!=171084L) log_msg('NOTE expected 171084 from earlier sensitivity analysis, but this snapshot retains ',
-                               n_keep,'. Sample availability may have changed.')
   ids <- map$transcript_id[keep]; genes <- map$gene_id[keep]
   mat <- mat[keep,,drop=FALSE]; rm(map,present,keep); invisible(gc())
+  # Unrounded estimated counts for retained transcripts, all quantified samples:
+  # input to 04b (satuRn DTU), so DTU uses exactly the DTE transcript universe.
+  timed('Save retained estimated-count matrix',{
+    path <- file.path(OUT,'globally_retained_estimated_counts.rds')
+    tmp <- paste0(path,'.writing')
+    saveRDS(mat,tmp,compress=FALSE)
+    if (!file.rename(tmp,path)) stop('Cannot finalize ',path)
+  })
   if (any(mat>.Machine$integer.max)) stop('Oarfish estimated count exceeds R integer limit')
   # Explicitly record the rounding approximation; no TPM/length-scaled values used.
   mat <- round(mat); storage.mode(mat) <- 'integer'
@@ -381,7 +370,9 @@ run_all <- function() {
   }
   fwrite(rbindlist(summaries,use.names=TRUE,fill=TRUE),
          file.path(OUT,'DTE_all_comparisons_summary.tsv'),sep='\t')
-  writeLines(c('Oarfish IsoMatch merged reference; moderate-confidence transcript whitelist',
+  writeLines(c('Oarfish IsoMatch merged reference (with_sr merge); moderate-confidence transcript whitelist',
+               paste('Merged GTF:',MERGED_GTF),
+               paste('Transcript whitelist:',MAP_FILE),
                paste('Snapshot samples:',m),
                paste('Filter: estimated counts >=',MIN_EST_COUNTS,'in >=',MIN_SAMPLES,'samples'),
                paste('Retained transcripts:',n_keep),

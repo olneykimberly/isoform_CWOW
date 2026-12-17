@@ -1,30 +1,33 @@
-# CWOW Oarfish/IsoMatch differential transcript usage: satuRn replacement
-# Run interactively in Posit Workbench: source('04c_DTU_satuRn_Oarfish_IsoMatchMerge_ALL_CONTRASTS.R')
-# No DRIMSeq fitting. Reuses the prior DTU filtered count checkpoint when available.
+# CWOW Oarfish/IsoMatch differential transcript usage (satuRn)
+# Run interactively in Posit Workbench: source('04b_DTU_satuRn_Oarfish_IsoMatchMerge.R')
+# Run AFTER 04a_DTE_Oarfish_IsoMatchMerge.R: uses that DTE snapshot's retained
+# transcripts, estimated counts and model metadata (incl. TDP-43 status), so DTU
+# and DTE share the same transcript universe, samples and covariates.
 # IMPORTANT: satuRn transcript-level DTU, NOT differential transcript expression.
+# Paths and cohort come from cwow_plot_functions.R.
 # ======================== EDITABLE PATHS / SETTINGS ========================
-ROOT <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW'
-DTE_SNAPSHOT <- file.path(ROOT, 'results/DTE_Oarfish_IsoMatchMerge/snapshot_20261012_174918')
-OLD_DTU_DIR <- file.path(ROOT, 'results/DTU_DRIMSeq_pairwise_prop01_gene5_samples10')
-OLD_COUNTS <- file.path(ROOT, 'results/DTU_DRIMSeq/DTU_counts.rds')
-META_PATH <- file.path(ROOT, 'results/QC_technical_RIN_normalization_CCA',
-                       'CWOW_n274_DTE_metadata_RIN_SMRTcell_RGID_augmented.tsv')
-OUT <- file.path(ROOT, 'results/DTU_satuRn_pairwise_prop01_gene5_samples10')
+source('/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R')
+# NULL = newest finished 04a snapshot in DTE_ROOT; or set e.g. 'snapshot_20270101_120000'
+DTE_SNAPSHOT <- NULL
+OUT <- DTU_DIR   # from cwow_plot_functions.R
 MIN_ISOFORM_PROP <- 0.01
 MIN_GENE_COUNT_PER_SAMPLE <- 5L
 MIN_GENE_SAMPLES <- 10L
 MIN_ISOFORMS_PER_GENE <- 2L
 FDR <- 0.05
 RUN_TDP43 <- TRUE
-PARALLEL <- TRUE       # Serial is simplest and most robust in Posit Workbench
+PARALLEL <- TRUE       # FALSE = serial (slower, most robust in Posit Workbench)
 N_CPUS <- 4L            # Only used if PARALLEL=TRUE
 # ==========================================================================
 
-for (pkg in c('data.table','satuRn','SummarizedExperiment','S4Vectors','BiocParallel')) {
+for (pkg in c('satuRn','SummarizedExperiment','S4Vectors','BiocParallel')) {
   if (!requireNamespace(pkg, quietly=TRUE))
     stop('Missing package ', pkg, '. Install with BiocManager::install("',pkg,'")')
 }
-suppressPackageStartupMessages({library(data.table); library(SummarizedExperiment)})
+suppressPackageStartupMessages(library(SummarizedExperiment))
+DTE_FILES <- c('disease_model_metadata.tsv','globally_retained_transcripts.tsv.gz',
+               'globally_retained_estimated_counts.rds')
+DTE_SNAPSHOT <- normalizePath(dte_snapshot(DTE_SNAPSHOT, required=DTE_FILES))
 dir.create(OUT, recursive=TRUE, showWarnings=FALSE)
 LOG <- file.path(OUT,'DTU_satuRn.log')
 log_msg <- function(...) {
@@ -36,12 +39,14 @@ save_atomic <- function(obj,path) {
   saveRDS(obj,tmp,compress=FALSE)
   if (!file.rename(tmp,path)) stop('Could not save ',path)
 }
-stopifnot(file.exists(file.path(DTE_SNAPSHOT,'disease_model_metadata.tsv')))
+log_msg('DTE snapshot: ',DTE_SNAPSHOT)
+# Recorded for 05/06 DTU scripts (dtu_dte_snapshot() in cwow_plot_functions.R)
+writeLines(DTE_SNAPSHOT, file.path(OUT,'DTE_snapshot_used.txt'))
 md <- as.data.frame(fread(file.path(DTE_SNAPSHOT,'disease_model_metadata.tsv')))
-if (!all(c('sample_id','group','sex','run_pair','Age_centered','RIN') %in% names(md)))
+if (!all(c('sample_id','group','sex','run_pair','Age_centered','RIN','TDP43') %in% names(md)))
   stop('Disease metadata missing required fields')
 if (anyDuplicated(md$sample_id)) stop('Duplicate sample IDs')
-GROUPS <- c('CONTROL','AD','LBD_S','LBD_AS','LBD_ATS')
+GROUPS <- group_levels
 md$group <- factor(as.character(md$group), levels=GROUPS)
 md$sex <- droplevels(factor(md$sex))
 md$run_pair <- droplevels(factor(md$run_pair))
@@ -53,27 +58,28 @@ rownames(md) <- md$sample_id
 sample_ids <- md$sample_id
 log_msg('Disease model samples: ',length(sample_ids))
 
-# Reuse the exact filter from the previous DRIMSeq script when possible.
-filtered_file <- file.path(OLD_DTU_DIR,'DTU_filtered_counts_prop01_gene5_samples10.rds')
+# DTU filter on the DTE-retained universe (multi-isoform genes only), computed
+# on the disease-model samples. Checkpointed; rebuilt if the snapshot changes.
+filtered_file <- file.path(OUT,'DTU_filtered_counts_prop01_gene5_samples10.rds')
+source_key <- paste(normalizePath(DTE_SNAPSHOT), paste(sample_ids, collapse=';'), sep='|')
+wide <- NULL
 if (file.exists(filtered_file)) {
-  log_msg('Reusing previously filtered counts: ',filtered_file)
-  wide <- as.data.table(readRDS(filtered_file))
-} else {
-  log_msg('Filtered checkpoint unavailable; recreating filter from unfiltered counts')
-  candidates <- c(file.path(OLD_DTU_DIR,'DTU_counts_unfiltered.rds'), OLD_COUNTS)
-  existing <- candidates[file.exists(candidates)]
-  if (!length(existing)) stop('No count checkpoint found: ',paste(candidates,collapse='; '))
-  wide <- as.data.table(readRDS(existing[1]))
-  if (!all(c('gene_id','feature_id',sample_ids) %in% names(wide)))
-    stop('Unfiltered checkpoint lacks gene_id, feature_id, or sample columns')
-  # Validate against DTE whitelist, avoiding accidental reuse of an incompatible checkpoint.
+  cp <- readRDS(filtered_file)
+  if (identical(cp$source_key, source_key)) {
+    log_msg('Reusing filtered counts: ',filtered_file); wide <- cp$wide
+  } else log_msg('Filtered checkpoint is from another DTE snapshot/sample set; rebuilding')
+  rm(cp)
+}
+if (is.null(wide)) {
   ret <- fread(file.path(DTE_SNAPSHOT,'globally_retained_transcripts.tsv.gz'),
                select=c('transcript_id','gene_id'))
   ret <- ret[,if (.N >= 2L) .SD, by=gene_id]
-  if (!setequal(wide$feature_id,ret$transcript_id))
-    stop('Unfiltered count checkpoint does not match DTE multi-isoform transcript universe')
-  x <- as.matrix(wide[,..sample_ids]); storage.mode(x) <- 'double'
-  gl <- unique(wide$gene_id); gi <- match(wide$gene_id,gl)
+  est <- readRDS(file.path(DTE_SNAPSHOT,'globally_retained_estimated_counts.rds'))
+  if (!all(sample_ids %in% colnames(est))) stop('DTE count matrix lacks model samples')
+  if (!all(ret$transcript_id %in% rownames(est))) stop('DTE count matrix lacks retained transcripts')
+  x <- est[ret$transcript_id, sample_ids, drop=FALSE]; storage.mode(x) <- 'double'
+  rm(est); invisible(gc())
+  gl <- unique(ret$gene_id); gi <- match(ret$gene_id,gl)
   gm <- rowsum(x,group=gi,reorder=TRUE)
   gene_totals <- rowSums(gm)
   gene_n <- rowSums(gm >= MIN_GENE_COUNT_PER_SAMPLE)
@@ -81,12 +87,13 @@ if (file.exists(filtered_file)) {
   pass <- gene_n[gi] >= MIN_GENE_SAMPLES & prop >= MIN_ISOFORM_PROP & rowSums(x)>0
   n_pass <- tabulate(gi[pass],nbins=length(gl))
   keep <- pass & n_pass[gi] >= MIN_ISOFORMS_PER_GENE
-  fwrite(data.table(gene_id=wide$gene_id,feature_id=wide$feature_id,
+  fwrite(data.table(gene_id=ret$gene_id,feature_id=ret$transcript_id,
                     pooled_usage=prop,retained=keep),
          file.path(OUT,'DTU_filter_audit.tsv.gz'),sep='\t')
-  wide <- wide[keep]
+  wide <- data.table(gene_id=ret$gene_id[keep],feature_id=ret$transcript_id[keep],
+                     as.data.table(x[keep,,drop=FALSE]))
   rm(x,gm,ret); invisible(gc())
-  save_atomic(wide,file.path(OUT,'DTU_filtered_counts_prop01_gene5_samples10.rds'))
+  save_atomic(list(source_key=source_key,wide=wide),filtered_file)
 }
 if (!all(c('gene_id','feature_id',sample_ids) %in% names(wide)))
   stop('Filtered count checkpoint missing required columns or modeled samples')
@@ -105,7 +112,7 @@ make_se <- function(meta) {
   rownames(mm) <- wide$feature_id; colnames(mm) <- ids
   if (any(!is.finite(mm)) || any(mm < 0)) stop('Invalid assay counts')
   if (any(abs(mm-round(mm))>1e-8)) {
-    log_msg('WARNING: checkpoint contains noninteger values; rounding estimated counts as in previous DTU script')
+    log_msg('NOTE: rounding Oarfish estimated counts to integers for satuRn')
     mm <- round(mm)
   }
   row_info <- S4Vectors::DataFrame(isoform_id=wide$feature_id,
@@ -115,17 +122,7 @@ make_se <- function(meta) {
 }
 
 # Ten disease contrasts from one adjusted model.
-comparisons <- list(
-  AD_vs_CONTROL=c('AD','CONTROL'),
-  LBD_S_vs_CONTROL=c('LBD_S','CONTROL'),
-  LBD_AS_vs_CONTROL=c('LBD_AS','CONTROL'),
-  LBD_ATS_vs_CONTROL=c('LBD_ATS','CONTROL'),
-  LBD_S_vs_AD=c('LBD_S','AD'),
-  LBD_AS_vs_AD=c('LBD_AS','AD'),
-  LBD_ATS_vs_AD=c('LBD_ATS','AD'),
-  LBD_AS_vs_LBD_S=c('LBD_AS','LBD_S'),
-  LBD_ATS_vs_LBD_S=c('LBD_ATS','LBD_S'),
-  LBD_ATS_vs_LBD_AS=c('LBD_ATS','LBD_AS'))
+comparisons <- DISEASE_COMPARISONS   # cwow_plot_functions.R
 
 run_model <- function(meta,model_name,contrast_list,tdp=FALSE) {
   model_dir <- file.path(OUT,paste0('model_',model_name))
@@ -220,16 +217,10 @@ run_model <- function(meta,model_name,contrast_list,tdp=FALSE) {
 summary_list <- list(run_model(md,'disease',comparisons))
 
 # Separate TDP43 contrast, adjusted for neuropathological group and other covariates.
+# TDP-43 status (0/1) comes from the DTE model metadata (03a augmented metadata).
 if (RUN_TDP43) {
-  if (!file.exists(META_PATH)) stop('Missing TDP43 metadata: ',META_PATH)
-  orig <- fread(META_PATH)
-  if (!all(c('sample_id','TDP.43') %in% names(orig)))
-    stop('Missing sample_id or TDP.43 in original metadata')
-  if (anyDuplicated(orig$sample_id)) stop('Duplicate TDP43 metadata sample IDs')
-  status <- suppressWarnings(as.numeric(orig[['TDP.43']]))
-  lookup <- setNames(status,orig$sample_id)
   tmd <- md
-  tmd$TDP43 <- unname(lookup[tmd$sample_id])
+  tmd$TDP43 <- suppressWarnings(as.numeric(tmd$TDP43))
   tmd <- tmd[!is.na(tmd$TDP43) & tmd$TDP43 %in% c(0,1),,drop=FALSE]
   tmd$TDP43_status <- factor(ifelse(tmd$TDP43==1,'Positive','Negative'),
                              levels=c('Negative','Positive'))
@@ -238,14 +229,14 @@ if (RUN_TDP43) {
   tmd$run_pair <- droplevels(tmd$run_pair)
   if (any(table(tmd$TDP43_status)<3L)) stop('Fewer than 3 samples in one TDP43 status')
   summary_list[[2]] <- run_model(tmd,'TDP43',
-      list(TDP43_positive_vs_negative=c('Positive','Negative')),tdp=TRUE)
+      setNames(list(c('Positive','Negative')),TDP43_COMPARISON),tdp=TRUE)
 }
 all_summary <- rbindlist(summary_list,fill=TRUE)
 fwrite(all_summary,file.path(OUT,'DTU_all_comparisons_summary.tsv'),sep='\t')
 writeLines(c(
-  'CWOW Oarfish/IsoMatch satuRn DTU; no DRIMSeq model fitting.',
+  'CWOW Oarfish/IsoMatch satuRn DTU (with_sr merge).',
   paste('DTE snapshot:',DTE_SNAPSHOT),
-  paste('Previous DTU count checkpoint:',filtered_file),
+  paste('Filtered count checkpoint:',filtered_file),
   'Filter: pooled isoform usage >=1%, gene count >=5 in >=10 samples, >=2 isoforms per gene.',
   'Disease design: ~0+group+Age_centered+RIN+run_pair+sex; 10 contrasts.',
   'TDP43 design additionally includes TDP43_status; status Positive versus Negative.',

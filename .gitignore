@@ -43,3 +43,7 @@ scripts/01b_isomatch_merge/*
 scripts/SQANTI3_with_sr_completion_check/SQANTI3_with_sr_all_samples.tsv
 .gitignore
 .gitignore
+scripts/SQANTI3_with_sr_completion_check/SQANTI3_with_sr_complete_samples.tsv
+.gitignore
+scripts/SQANTI3_with_sr_completion_check/SQANTI3_with_sr_missing_samples.tsv
+Rplots.pdf

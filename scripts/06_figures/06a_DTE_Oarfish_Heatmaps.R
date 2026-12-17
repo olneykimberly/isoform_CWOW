@@ -5,18 +5,16 @@
 # across individual samples from the fitted DESeq2 disease model.
 # Original DTE outputs are never modified.
 
-suppressPackageStartupMessages({
-  library(data.table)
-  library(ggplot2)
-  library(scales)
-  library(DESeq2)
-})
+# Input: newest finished 04a DTE snapshot (or SNAPSHOT_NAME) + its 05b annotation.
+# Output: <DTE snapshot>/DTE_Figures/. Paths/style: cwow_plot_functions.R.
+source("/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R")
+suppressPackageStartupMessages(library(DESeq2))
 
 # -------------------- EDITABLE PATHS / SETTINGS --------------------
-ROOT <- "/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW"
-SNAPSHOT <- file.path(ROOT, "results/DTE_Oarfish_IsoMatchMerge/snapshot_20261012_194009")
-ANNOTATED <- file.path(ROOT, "results/DTE_Oarfish_IsoMatchMerge/DTE_with_gene_names")
-OUT <- file.path(ROOT, "results/DTE_Oarfish_IsoMatchMerge/DTE_Figures")
+SNAPSHOT_NAME <- NULL   # NULL = newest finished 04a snapshot; or "snapshot_<time>"
+SNAPSHOT <- dte_snapshot(SNAPSHOT_NAME)
+ANNOTATED <- file.path(SNAPSHOT, "DTE_with_gene_names")   # from 05b
+OUT <- file.path(SNAPSHOT, "DTE_Figures")
 FITTED_DDS <- file.path(SNAPSHOT, "fitted_disease_dds.rds")
 FDR <- 0.05
 TOP_N <- 5L
@@ -24,9 +22,8 @@ MIN_ABS_LOG2FC <- 0   # optional effect-size cutoff for selected transcripts
 INCLUDE_TDP43_SUMMARY <- FALSE
 MAKE_SAMPLE_EXPRESSION_HEATMAPS <- TRUE
 MAKE_LOG2FC_HEATMAPS <- TRUE
-DPI <- 300
-DOWN_COLOR <- "#377EB8"
-UP_COLOR <- "#E41A1C"
+DOWN_COLOR <- down_color
+UP_COLOR <- up_color
 ZERO_COLOR <- "#FFFFFF"
 # ---------------------------------------------------------------
 
@@ -36,46 +33,15 @@ OUT_PER <- file.path(OUT, "per_comparison")
 dir.create(OUT_SUM, recursive=TRUE, showWarnings=FALSE)
 dir.create(OUT_PER, recursive=TRUE, showWarnings=FALSE)
 
-comparison_labels <- c(
-  AD_vs_CONTROL="AD(AT) vs Control",
-  LBD_S_vs_CONTROL="LBD(S) vs Control",
-  LBD_AS_vs_CONTROL="LBD(AS) vs Control",
-  LBD_ATS_vs_CONTROL="LBD(ATS) vs Control",
-  LBD_S_vs_AD="LBD(S) vs AD(AT)",
-  LBD_AS_vs_AD="LBD(AS) vs AD(AT)",
-  LBD_ATS_vs_AD="LBD(ATS) vs AD(AT)",
-  LBD_AS_vs_LBD_S="LBD(AS) vs LBD(S)",
-  LBD_ATS_vs_LBD_S="LBD(ATS) vs LBD(S)",
-  LBD_ATS_vs_LBD_AS="LBD(ATS) vs LBD(AS)"
-)
-comparison_groups <- list(
-  AD_vs_CONTROL=c("AD","CONTROL"),
-  LBD_S_vs_CONTROL=c("LBD_S","CONTROL"),
-  LBD_AS_vs_CONTROL=c("LBD_AS","CONTROL"),
-  LBD_ATS_vs_CONTROL=c("LBD_ATS","CONTROL"),
-  LBD_S_vs_AD=c("LBD_S","AD"),
-  LBD_AS_vs_AD=c("LBD_AS","AD"),
-  LBD_ATS_vs_AD=c("LBD_ATS","AD"),
-  LBD_AS_vs_LBD_S=c("LBD_AS","LBD_S"),
-  LBD_ATS_vs_LBD_S=c("LBD_ATS","LBD_S"),
-  LBD_ATS_vs_LBD_AS=c("LBD_ATS","LBD_AS")
-)
-control_names <- names(comparison_labels)[1:4]
+comparison_groups <- DISEASE_COMPARISONS
+comparison_labels <- setNames(comparison_label(names(comparison_groups)), names(comparison_groups))
+control_names <- DISEASE_VS_CONTROL
 
-theme_fig <- function() {
-  theme_minimal(base_size=11) +
-    theme(panel.grid=element_blank(),
-          plot.title=element_text(face="plain", size=13),
-          plot.subtitle=element_text(size=9, color="#555555"),
-          axis.title=element_text(face="plain"),
-          axis.text.y=element_text(size=9),
-          legend.title=element_text(size=10))
-}
-save_both <- function(p, prefix, width, height) {
-  ggsave(paste0(prefix,".pdf"), p, width=width, height=height, limitsize=FALSE)
-  ggsave(paste0(prefix,".png"), p, width=width, height=height,
-         dpi=DPI, bg="white", limitsize=FALSE)
-}
+theme_fig <- function() theme_cwow(legend_position="right") + theme(panel.grid=element_blank())
+# PDF via the shared saver: prefix = <dir>/<stem>
+save_both <- function(p, prefix, width, height)
+  save_plot(p, basename(prefix), width=width, height=height, out_dir=dirname(prefix))
+cell_text <- (font_size-1)/.pt
 
 read_dte <- function(nm) {
   # Prefer annotated FULL DTE results, so selection can be rechecked.
@@ -104,9 +70,8 @@ read_dte <- function(nm) {
 # -------------------- 1. COUNT SUMMARY --------------------
 all_names <- names(comparison_labels)
 if (INCLUDE_TDP43_SUMMARY) {
-  all_names <- c(all_names,"TDP43_positive_vs_negative")
-  comparison_labels <- c(comparison_labels,
-                         TDP43_positive_vs_negative="TDP-43+ vs TDP-43-")
+  all_names <- c(all_names,TDP43_COMPARISON)
+  comparison_labels[TDP43_COMPARISON] <- comparison_label(TDP43_COMPARISON)
 }
 summary_list <- vector("list",length(all_names))
 names(summary_list) <- all_names
@@ -139,27 +104,23 @@ make_summary <- function(z,title,order) {
   z[,label:=factor(label,levels=rev(unname(comparison_labels[order])))]
   z[,Direction:=factor(Direction,levels=c("Upregulated","Downregulated"))]
   ggplot(z,aes(Direction,label,fill=signed_count))+
-    geom_tile(color="white",linewidth=0.9)+
-    geom_text(aes(label=comma(N_DTE)),size=3.5)+
+    geom_tile(color="white",linewidth=0.5)+
+    geom_text(aes(label=comma(N_DTE)),size=cell_text)+
     scale_fill_gradient2(low=DOWN_COLOR,mid=ZERO_COLOR,high=UP_COLOR,
                          midpoint=0,limits=c(-max_count,max_count),
                          labels=function(x) comma(abs(x)),
-                         name="Number of DTEs")+
+                         name="DTEs")+
     scale_x_discrete(position="top")+
-    labs(title=title,
-         subtitle="FDR < 0.05; direction relative to the first group in each comparison",
-         x=NULL,y=NULL)+theme_fig()
+    labs(title=title,x=NULL,y=NULL)+theme_fig()
 }
-p_all <- make_summary(hm,
-  "Differential transcript expression across neuropathological comparisons",
-  all_names)
+# Direction is relative to the first group of each comparison; FDR < 0.05
+p_all <- make_summary(hm,"DTE by comparison (FDR < 0.05)",all_names)
 save_both(p_all,file.path(OUT_SUM,"DTE_up_down_heatmap_all_comparisons"),
-          9,if(INCLUDE_TDP43_SUMMARY)7 else 6.5)
+          3.4,0.2*length(all_names)+0.9)
 p_control <- make_summary(hm[comparison %in% control_names],
-  "Differential transcript expression in disease groups versus controls",
-  control_names)
+  "DTE vs Control (FDR < 0.05)",control_names)
 save_both(p_control,file.path(OUT_SUM,"DTE_up_down_heatmap_disease_vs_control"),
-          9,4.5)
+          3.4,0.2*length(control_names)+0.9)
 
 # -------------------- 2. TOP TRANSCRIPT SELECTION --------------------
 # Select top N independently within each direction and ranking criterion.
@@ -217,16 +178,15 @@ if (MAKE_LOG2FC_HEATMAPS) {
     z <- copy(selected_by_comp[[nm]])
     z[,plot_label:=factor(plot_label,levels=rev(plot_label))]
     p <- ggplot(z,aes(x="log2 fold change",y=plot_label,fill=log2FoldChange))+
-      geom_tile(color="white",linewidth=0.6,width=0.9,height=0.94)+
-      geom_text(aes(label=sprintf("%+.2f",log2FoldChange)),size=2.8)+
+      geom_tile(color="white",linewidth=0.4,width=0.9,height=0.94)+
+      geom_text(aes(label=sprintf("%+.2f",log2FoldChange)),size=cell_text)+
       scale_fill_gradient2(low=DOWN_COLOR,mid=ZERO_COLOR,high=UP_COLOR,
                            midpoint=0,name="log2FC")+
-      labs(title=paste0(comparison_labels[[nm]],": top differentially expressed transcripts"),
-           subtitle="Top 5 up/down by FDR and top 5 up/down by |log2FC|; FDR < 0.05",
-           x=NULL,y=NULL)+theme_fig()+
-      theme(axis.text.x=element_text(size=10))
+      # Top TOP_N up/down by FDR and by |log2FC|; FDR < 0.05
+      labs(title=paste0(comparison_labels[[nm]],": top DTE"),x=NULL,y=NULL)+
+      theme_fig()
     save_both(p,file.path(OUT_PER,nm,"top_transcripts_log2FC_heatmap"),
-              10,max(5,0.30*nrow(z)+2))
+              3.6,0.13*nrow(z)+0.9)
   }
 }
 
@@ -289,7 +249,7 @@ if (MAKE_SAMPLE_EXPRESSION_HEATMAPS && length(selected_by_comp)) {
       labels <- z[,.(transcript_id,plot_label)]
       long <- merge(long,labels,by="transcript_id",sort=FALSE)
       long <- merge(long,sample_md[,.(sample_id,group)],by="sample_id",sort=FALSE)
-      long[,group:=factor(group,levels=groups)]
+      long[,group:=factor(group_labels[group],levels=group_labels[groups])]
       sample_order <- sample_md[sample_id %in% samples][
         order(match(group,groups),sample_id),sample_id]
       long[,sample_id:=factor(sample_id,levels=sample_order)]
@@ -302,15 +262,12 @@ if (MAKE_SAMPLE_EXPRESSION_HEATMAPS && length(selected_by_comp)) {
         scale_fill_gradient2(low=DOWN_COLOR,mid=ZERO_COLOR,high=UP_COLOR,
                              midpoint=0,limits=c(-2.5,2.5),
                              name="Row Z-score")+
-        labs(title=paste0(comparison_labels[[nm]],": top transcript expression"),
-             subtitle="Normalized DESeq2 counts; log2(count+1), row Z-score within comparison",
-             x="Samples",y=NULL)+theme_fig()+
-        theme(axis.text.x=element_blank(),axis.ticks.x=element_blank(),
-              panel.spacing.x=grid::unit(0.15,"lines"),
-              strip.text=element_text(face="plain"))
+        # DESeq2 normalized counts, log2(count+1), row Z-score within comparison
+        labs(title=paste0(comparison_labels[[nm]],": top DTE expression"),
+             x="Samples",y=NULL)+theme_fig()+theme_blank_x()+
+        theme(panel.spacing.x=grid::unit(0.15,"lines"))
       save_both(p,file.path(OUT_PER,nm,"top_transcripts_sample_expression_heatmap"),
-                max(9,length(samples)*0.055+4),
-                max(5,0.30*length(ids)+2))
+                6.5,0.13*length(ids)+1)
       rm(subdds,norm,logexpr,scaled,long,p); invisible(gc())
       message("Completed sample expression heatmap: ",nm)
     }

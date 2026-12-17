@@ -2,13 +2,14 @@
 # 05: Annotate completed satuRn DTU results with GENCODE v38 gene symbols.
 # Run interactively in Posit Workbench; NO DTU model refitting.
 
-ROOT <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW'
-DTU_DIR <- file.path(ROOT,'results/DTU_satuRn_pairwise_prop01_gene5_samples10')
-GENCODE_GTF <- '/tgen_labs/jfryer/projects/references/human/GRCh38/gencode.v38.annotation.gtf'
-ISOMATCH_GTF <- file.path(ROOT,'results/isomatch_outputs/04_confidence_filter_rescuedLR_274/moderate/CWOW_274_rescuedLR.confidence_filtered.gtf.gz')
+# Inputs: 04b satuRn results (DTU_DIR) and the 05b GENCODE annotation of the
+# SAME DTE snapshot 04b used (DTE_snapshot_used.txt). Run 05b first.
+# Paths: cwow_plot_functions.R.
+source('/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R')
+ISOMATCH_GTF <- confidence_filter_file('confidence_filtered.gtf.gz')
 
-# Existing DTE annotations are preferred where available.
-DTE_ANNOTATION_DIR <- file.path(ROOT,'results/DTE_Oarfish_IsoMatchMerge/DTE_with_gene_names')
+# Existing DTE annotations (05b, same snapshot as DTU) are preferred where available.
+DTE_ANNOTATION_DIR <- file.path(dtu_dte_snapshot(),'DTE_with_gene_names')
 OUT <- file.path(DTU_DIR,'GENCODE_annotated')
 
 for (p in c('data.table','GenomicRanges','IRanges','S4Vectors','rtracklayer')) {
@@ -29,19 +30,7 @@ logmsg <- function(...) {
 
 if (!file.exists(GENCODE_GTF)) stop('GENCODE GTF not found: ',GENCODE_GTF)
 
-comparisons <- c(
-  'AD_vs_CONTROL',
-  'LBD_S_vs_CONTROL',
-  'LBD_AS_vs_CONTROL',
-  'LBD_ATS_vs_CONTROL',
-  'LBD_S_vs_AD',
-  'LBD_AS_vs_AD',
-  'LBD_ATS_vs_AD',
-  'LBD_AS_vs_LBD_S',
-  'LBD_ATS_vs_LBD_S',
-  'LBD_ATS_vs_LBD_AS',
-  'TDP43_positive_vs_negative'
-)
+comparisons <- ALL_COMPARISONS   # cwow_plot_functions.R
 
 paths <- file.path(DTU_DIR,comparisons,'DTU_transcript_results.tsv.gz')
 if (!any(file.exists(paths))) {
@@ -105,6 +94,9 @@ if (file.exists(files)) {
   } else {
     logmsg('Existing DTE annotation columns not recognized; using overlap fallback')
   }
+} else {
+  logmsg('WARNING: no 05b DTE annotation at ',files,
+         '; run 05b_post_DTE_GENCODE_StructureAware_Annotation.R for structure-aware names. Using overlap fallback.')
 }
 
 # Read transcript IDs from the completed satuRn run.

@@ -1,12 +1,17 @@
 # Unified | MAPT, SNCA, ITPKB: DTE, abundance, usage, exon structures
 # Run interactively in Posit Workbench; uses fitted DDS, NO DESeq2 refitting.
-suppressPackageStartupMessages({library(data.table);library(ggplot2);library(DESeq2)})
-ROOT <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW'
-SNAPSHOT <- file.path(ROOT,'results/DTE_Oarfish_IsoMatchMerge/snapshot_20261012_194009')
-ASHR_DIR <- file.path(ROOT,'results/DTE_Oarfish_IsoMatchMerge/DTE_Figures','ashr_shrunken_fold_changes','tables')
-ANNOTATION <- file.path(ROOT,'results/DTE_Oarfish_IsoMatchMerge/DTE_with_gene_names','AD_vs_CONTROL','DTE_results_structure_annotated.tsv.gz')
-ISO_GTF <- file.path(ROOT,'results/isomatch_outputs/04_confidence_filter_rescuedLR_274/moderate/CWOW_274_rescuedLR.confidence_filtered.gtf.gz')
-OUT <- file.path(ROOT,'results/DTE_isoform_structure_investigation')
+# Inputs (one DTE snapshot): 06d ashr tables, 05b annotation, fitted disease DDS,
+# and the with_sr moderate confidence-filtered IsoMatch GTF.
+# Output: <DTE snapshot>/DTE_Figures/isoform_structure_investigation/ (read by
+# DTE_poster_mean_normalized_counts.R). Paths/style: cwow_plot_functions.R.
+source('/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R')
+suppressPackageStartupMessages(library(DESeq2))
+SNAPSHOT_NAME <- NULL   # NULL = newest finished 04a snapshot; or 'snapshot_<time>'
+SNAPSHOT <- dte_snapshot(SNAPSHOT_NAME, c(DTE_COMPLETE_FILES,'fitted_disease_dds.rds'))
+ASHR_DIR <- file.path(SNAPSHOT,'DTE_Figures','ashr_shrunken','tables')   # 06d
+ANNOTATION <- file.path(SNAPSHOT,'DTE_with_gene_names','AD_vs_CONTROL','DTE_results_structure_annotated.tsv.gz')   # 05b
+ISO_GTF <- confidence_filter_file('confidence_filtered.gtf.gz')
+OUT <- file.path(SNAPSHOT,'DTE_Figures','isoform_structure_investigation')
 GENES <- c('MAPT','SNCA','ITPKB')
 FDR <- 0.05
 TOP_CONTEXT <- 1L
@@ -15,16 +20,16 @@ CHUNK_SIZE <- 100000L
 # Introns visually compressed for a paper-style exon schematic; genomic coordinates retained in TSV.
 INTRON_VISUAL_WIDTH <- 60
 EXON_MIN_VISUAL_WIDTH <- 8
-DPI <- 300
-BASE_FONT_SIZE <- 20
-STRUCTURE_COLORS <- c('Primary / not significant'='grey70', 'Significant in LBD'='#7B3294', 'Significant in AD'='#D73027', 'Significant in both'='#F28E2B')
-CMPS <- c('AD_vs_CONTROL','LBD_S_vs_CONTROL','LBD_AS_vs_CONTROL','LBD_ATS_vs_CONTROL')
-GROUPS <- c('CONTROL','AD','LBD_S','LBD_AS','LBD_ATS')
-GROUP_LABEL <- c(CONTROL='Control',AD='AD(AT)',LBD_S='LBD(S)',LBD_AS='LBD(AS)',LBD_ATS='LBD(ATS)')
+STRUCTURE_COLORS <- c('Primary / not significant'='grey70', 'Significant in LBD'=group_colors[['LBD_S']], 'Significant in AD'=group_colors[['AD']], 'Significant in both'='#F28E2B')
+CMPS <- DISEASE_VS_CONTROL
+GROUPS <- group_levels
+GROUP_LABEL <- group_labels
+cell_text <- (font_size-1)/.pt
 dir.create(OUT,recursive=TRUE,showWarnings=FALSE)
 logit <- function(...) {s<-paste(format(Sys.time(),'%Y-%m-%d %H:%M:%S'),paste0(...,collapse=''),sep=' | ');message(s);cat(s,'\n',file=file.path(OUT,'analysis_log.txt'),append=TRUE)}
-plot_save <- function(p,stem,w=10,h=6) {ggsave(file.path(OUT,paste0(stem,'.pdf')),p,width=w,height=h,bg='white');ggsave(file.path(OUT,paste0(stem,'.png')),p,width=w,height=h,dpi=DPI,bg='white')}
-for(p in c(ANNOTATION,ISO_GTF,file.path(SNAPSHOT,'fitted_disease_dds.rds')))if(!file.exists(p))stop('Missing input: ',p)
+# stem may include a gene subfolder, e.g. 'MAPT/01_abundance_ranked'
+plot_save <- function(p,stem,w=3.2,h=2.6) save_plot(p,basename(stem),width=w,height=h,out_dir=file.path(OUT,dirname(stem)))
+for(p in c(ANNOTATION,ISO_GTF,ASHR_DIR))if(!file.exists(p))stop('Missing input: ',p,'\nRun 05b and 06d for this snapshot (and the with_sr confidence filter) first.')
 
 # Gene symbols and transcript IDs from the same annotation used for DTE.
 ah <- names(fread(ANNOTATION,nrows=0))
@@ -177,10 +182,10 @@ for(gene in GENES){
  r[,status:=fifelse(sig_LBD_up,'Significant LBD up',fifelse(sig_any,'Other significant DTE','Not significant'))]
  r[,iso:=factor(transcript_id,levels=rev(r[order(abundance_rank),transcript_id]))]
  p<-ggplot(r,aes(iso,mean_count,fill=status))+geom_col()+coord_flip()+
-  scale_fill_manual(values=c('Significant LBD up'='#D73027','Other significant DTE'='#4575B4','Not significant'='grey75'))+
-  labs(title=paste(gene,'transcript abundance'),subtitle='Mean normalized counts; ranked across all modeled samples',x=NULL,y='Mean normalized count',fill=NULL)+
-  theme_minimal(base_size=BASE_FONT_SIZE)+theme(panel.grid.major.y=element_blank())
- plot_save(p,file.path(gene,'01_abundance_ranked'),w=9,h=max(5,0.25*nrow(r)+2))
+  scale_fill_manual(values=c('Significant LBD up'=up_color,'Other significant DTE'=down_color,'Not significant'='grey75'))+
+  labs(title=paste(gene,'transcript abundance'),x=NULL,y='Mean normalized count',fill=NULL)+
+  theme_cwow()+theme(panel.grid.major.y=element_blank())
+ plot_save(p,file.path(gene,'01_abundance_ranked'),w=3.6,h=0.11*nrow(r)+1)
  # DTE heatmap, only disease-versus-control; four rows, human-readable labels.
  sig<-unique(rr[significant==TRUE,transcript_id])
  if(length(sig)){
@@ -189,19 +194,19 @@ for(gene in GENES){
   z[,transcript_id:=factor(transcript_id,levels=sig)]
   z[,mark:=ifelse(significant,'*','')]
   p<-ggplot(z,aes(transcript_id,comparison_label,fill=log2FC_shrunken))+
-   geom_tile(color='white',linewidth=0.5)+geom_text(aes(label=mark),size=6.5)+
-   scale_fill_gradient2(low='#4575B4',mid='white',high='#D73027',midpoint=0,na.value='grey90')+
-   labs(title=paste(gene,'significant DTE isoforms'),subtitle='Shrunken log2FC; * DESeq2 FDR < 0.05',x=NULL,y=NULL,fill='Shrunken\nlog2FC')+
-   theme_minimal(base_size=BASE_FONT_SIZE)+theme(axis.text.x=element_text(angle=45,hjust=1,size=20),panel.grid=element_blank())
-  plot_save(p,file.path(gene,'02_DTE_disease_vs_control_heatmap'),w=max(6,length(sig)*0.7+3),h=5.5)
+   geom_tile(color='white',linewidth=0.5)+geom_text(aes(label=mark),size=cell_text)+
+   scale_fill_gradient2(low=down_color,mid='white',high=up_color,midpoint=0,na.value='grey90')+
+   labs(title=paste(gene,'significant DTE isoforms'),x=NULL,y=NULL,fill='Shrunken\nlog2FC')+
+   theme_cwow()+theme_rotate_x(45)+theme(panel.grid=element_blank(),legend.position='right')
+  plot_save(p,file.path(gene,'02_DTE_disease_vs_control_heatmap'),w=0.25*length(sig)+2,h=2.2)
  }
  bg<-copy(bygrp[gene_name==gene]);bg[,group:=factor(group,levels=GROUPS,labels=unname(GROUP_LABEL[GROUPS]))]
  bg[,transcript_id:=factor(transcript_id,levels=rev(r[order(abundance_rank),transcript_id]))]
  p<-ggplot(bg,aes(group,transcript_id,fill=mean_usage_pct))+geom_tile(color='white')+
-  scale_fill_gradient(low='white',high='#377EB8',na.value='grey85')+
-  labs(title=paste(gene,'isoform usage by group'),subtitle='Percent of modeled gene transcripts; not a DTU test',x=NULL,y=NULL,fill='Usage (%)')+
-  theme_minimal(base_size=BASE_FONT_SIZE)+theme(axis.text.x=element_text(angle=30,hjust=1,size=20),panel.grid=element_blank())
- plot_save(p,file.path(gene,'03_isoform_usage_all_transcripts'),w=8,h=max(5,0.23*nrow(r)+2))
+  scale_fill_gradient(low='white',high=down_color,na.value='grey85')+
+  labs(title=paste(gene,'isoform usage by group'),x=NULL,y=NULL,fill='Usage (%)')+
+  theme_cwow()+theme_rotate_x(30)+theme(panel.grid=element_blank(),legend.position='right')
+ plot_save(p,file.path(gene,'03_isoform_usage_all_transcripts'),w=3.2,h=0.11*nrow(r)+1)
  e<-copy(exons[gene_name==gene]);if(!nrow(e)){logit('WARNING no exon models: ',gene);next}
  mapped<-compress_gene(e);e<-mapped$exons
  fwrite(e,file.path(gd,'exons_with_compressed_coordinates.tsv'),sep='\t')
@@ -215,22 +220,22 @@ for(gene in GENES){
  fwrite(expr,file.path(gd,'selected_transcripts_mean_expression_by_group.tsv'),sep='\t')
  pexpr<-ggplot(expr,aes(group_label,transcript_id,fill=mean_count))+
   geom_tile(color='white',linewidth=.6)+
-  geom_text(aes(label=sprintf('%.1f',mean_count)),size=5.3)+
-  scale_fill_gradient(low='white',high='#377EB8',trans='sqrt',na.value='grey90')+
-  labs(title=paste(gene,'mean isoform expression'),subtitle='Mean normalized counts by group',x=NULL,y=NULL,fill='Mean normalized\ncount')+
-  theme_minimal(base_size=BASE_FONT_SIZE)+theme(axis.text.x=element_text(angle=0,hjust=.5,size=20),axis.text.y=element_text(size=20),plot.title=element_text(size=20),plot.subtitle=element_text(size=20),legend.position='none',panel.grid=element_blank())
- plot_save(pexpr,file.path(gene,'06_selected_transcripts_mean_expression_heatmap'),w=8.5,h=2.5)
+  geom_text(aes(label=sprintf('%.1f',mean_count)),size=cell_text)+
+  scale_fill_gradient(low='white',high=down_color,trans='sqrt',na.value='grey90')+
+  labs(title=paste(gene,'mean isoform expression'),x=NULL,y=NULL,fill='Mean normalized\ncount')+
+  theme_cwow()+theme(legend.position='none',panel.grid=element_blank())
+ plot_save(pexpr,file.path(gene,'06_selected_transcripts_mean_expression_heatmap'),w=3.4,h=0.15*length(tracks)+0.8)
  # Selected-only usage heatmap: percentages computed against ALL modeled gene transcripts.
  use <- copy(bygrp[gene_name==gene & transcript_id %in% tracks])
  use[,group_label:=factor(GROUP_LABEL[group],levels=unname(GROUP_LABEL[GROUPS]))]
  use[,transcript_id:=factor(transcript_id,levels=rev(tracks))]
  p_use <- ggplot(use,aes(group_label,transcript_id,fill=mean_usage_pct))+
   geom_tile(color='white',linewidth=.6)+
-  geom_text(aes(label=ifelse(is.na(mean_usage_pct),'',sprintf('%.2f',mean_usage_pct))),size=5.3)+
-  scale_fill_gradient(low='white',high='#377EB8',na.value='grey90')+
-  labs(title=paste(gene,'selected isoform usage'),subtitle='Mean donor-level percent of ALL modeled gene transcripts; not a DTU test',x=NULL,y=NULL,fill='Mean usage (%)')+
-  theme_minimal(base_size=BASE_FONT_SIZE)+theme(axis.text.x=element_text(angle=35,hjust=1,size=20),panel.grid=element_blank())
- plot_save(p_use,file.path(gene,'07_selected_transcripts_usage_heatmap'),w=9,h=max(4.5,.42*length(tracks)+2.2))
+  geom_text(aes(label=ifelse(is.na(mean_usage_pct),'',sprintf('%.2f',mean_usage_pct))),size=cell_text)+
+  scale_fill_gradient(low='white',high=down_color,na.value='grey90')+
+  labs(title=paste(gene,'selected isoform usage'),x=NULL,y=NULL,fill='Mean usage (%)')+
+  theme_cwow()+theme_rotate_x(35)+theme(panel.grid=element_blank(),legend.position='right')
+ plot_save(p_use,file.path(gene,'07_selected_transcripts_usage_heatmap'),w=3.6,h=0.15*length(tracks)+1)
 
  pages<-split(tracks,ceiling(seq_along(tracks)/MAX_TRACKS))
  for(k in seq_along(pages)){
@@ -238,13 +243,13 @@ for(gene in GENES){
   lines<-zz[,.(xmin=min(vis_start),xmax=max(vis_end),track=track[1]),by=transcript_id]
   zz <- merge(zz, sig_class[gene_name==gene,.(transcript_id,structure_class)],by='transcript_id',all.x=TRUE,sort=FALSE)
   zz[is.na(structure_class),structure_class:='Primary / not significant']
-  p<-ggplot()+geom_segment(data=lines,aes(x=xmin,xend=xmax,y=track,yend=track),linewidth=.5,color='grey45')+
-   geom_rect(data=zz,aes(xmin=vis_start,xmax=vis_end,ymin=track-.3,ymax=track+.3,fill=structure_class),color='black',linewidth=.15)+
+  p<-ggplot()+geom_segment(data=lines,aes(x=xmin,xend=xmax,y=track,yend=track),linewidth=.3,color='grey45')+
+   geom_rect(data=zz,aes(xmin=vis_start,xmax=vis_end,ymin=track-.3,ymax=track+.3,fill=structure_class),color='black',linewidth=.1)+
    scale_fill_manual(values=STRUCTURE_COLORS,drop=FALSE)+
    scale_y_continuous(breaks=seq_along(pages[[k]]),labels=rev(pages[[k]]),expand=expansion(add=.6))+
-   labs(title=paste(gene,'exon structure atlas'),subtitle='Exons drawn to scale within shared blocks; introns compressed (NOT genomic scale)',x='Relative exon structure (introns compressed)',y=NULL,fill=NULL)+
-   theme_minimal(base_size=BASE_FONT_SIZE)+theme(panel.grid.major.y=element_blank(),axis.text.y=element_text(size=20),legend.position='bottom')
-  plot_save(p,file.path(gene,sprintf('04_exon_structure_atlas_page_%02d',k)),w=12,h=max(4.5,.45*length(pages[[k]])+2.5))
+   labs(title=paste(gene,'exon structure atlas'),x='Relative exon structure (introns compressed)',y=NULL,fill=NULL)+
+   theme_cwow()+theme(panel.grid.major.y=element_blank())
+  plot_save(p,file.path(gene,sprintf('04_exon_structure_atlas_page_%02d',k)),w=5,h=0.18*length(pages[[k]])+1)
  }
  # Genomic coordinate plot, to preserve exact locus context for structural comparisons.
  for(k in seq_along(pages)){
@@ -253,13 +258,13 @@ for(gene in GENES){
   zz <- merge(zz, sig_class[gene_name==gene,.(transcript_id,structure_class)],by='transcript_id',all.x=TRUE,sort=FALSE)
   zz[is.na(structure_class),structure_class:='Primary / not significant']
   p<-ggplot()+geom_segment(data=line,aes(x=xmin,xend=xmax,y=track,yend=track),color='grey45')+
-   geom_rect(data=zz,aes(xmin=start,xmax=end,ymin=track-.3,ymax=track+.3,fill=structure_class),color='black',linewidth=.15)+
+   geom_rect(data=zz,aes(xmin=start,xmax=end,ymin=track-.3,ymax=track+.3,fill=structure_class),color='black',linewidth=.1)+
    scale_fill_manual(values=STRUCTURE_COLORS,drop=FALSE)+
    scale_y_continuous(breaks=seq_along(pages[[k]]),labels=rev(pages[[k]]))+
    scale_x_continuous(labels=scales::label_comma())+
-   labs(title=paste(gene,'exon structures | genomic scale'),subtitle='True genomic coordinates; exon widths may appear very small',x='Genomic coordinate (bp)',y=NULL,fill=NULL)+
-   theme_minimal(base_size=BASE_FONT_SIZE)+theme(panel.grid.major.y=element_blank(),legend.position='bottom')
-  plot_save(p,file.path(gene,sprintf('05_genomic_structure_page_%02d',k)),w=12,h=max(4.5,.45*length(pages[[k]])+2.5))
+   labs(title=paste(gene,'exon structures | genomic scale'),x='Genomic coordinate (bp)',y=NULL,fill=NULL)+
+   theme_cwow()+theme(panel.grid.major.y=element_blank(),legend.position='bottom')
+  plot_save(p,file.path(gene,sprintf('05_genomic_structure_page_%02d',k)),w=5,h=0.18*length(pages[[k]])+1)
  }
 }
 logit('DONE: ',OUT)

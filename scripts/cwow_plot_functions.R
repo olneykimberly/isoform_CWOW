@@ -1,6 +1,7 @@
 # ============================================================
-# CWOW shared plotting style: colors, labels, theme, savers,
-# and figure-assembly helpers for manuscript figures.
+# CWOW shared settings: project paths and cohort (SQANTI3 with_sr, n = 276),
+# plus plotting style: colors, labels, theme, savers, and figure-assembly
+# helpers for manuscript figures.
 #
 # Usage (after loading ggplot2 / scales):
 #   source("/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R")
@@ -16,12 +17,166 @@
 # ============================================================
 
 suppressPackageStartupMessages({
+  library(data.table)
   library(ggplot2)
   library(scales)
 })
 
 if (!exists("font_size", inherits = FALSE)) font_size <- 8
 if (!exists("dpi", inherits = FALSE)) dpi <- 300
+
+# ============================================================
+# Project paths and cohort (SQANTI3 with short-read support, n = 276)
+# Inputs come from the 01b IsoMatch merge (see 01b_isomatch_merge/README.md).
+# ============================================================
+
+ROOT <- "/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW"
+RUN_TAG <- "with_sr_n276"                      # suffix for output folders
+RESULTS_DIR <- file.path(ROOT, "results")
+METADATA <- file.path(ROOT, "scripts/CWOW_full_long_read_cohort_n276.csv")
+PREMERGE_DIR <- file.path(ROOT, "scripts/grandcanyon/results")
+WITH_SR_CLASS_SUFFIX <- ".sqanti3_with_sr_rescued_classification.txt"
+
+# 01b IsoMatch merge outputs
+ISOMATCH_DIR <- file.path(ROOT, "scripts/isomatch_outputs")
+MERGE_DIR <- file.path(ISOMATCH_DIR, "02_out_CWOWSamplesCohort")
+MERGED_GTF <- file.path(MERGE_DIR, "CWOWSamplesCohort.merged.gtf.gz")
+TRACK <- file.path(MERGE_DIR, "CWOWSamplesCohort.track.tsv.gz")
+MANIFEST <- file.path(ISOMATCH_DIR, "manifest_allSamples.txt")
+# Unfiltered FL count matrix from 01b/04_Scalable_PostMergeQC_with_sr.py (OUTPUT_TAG = "with_sr")
+UNFILTERED_COUNTS <- file.path(ISOMATCH_DIR, "03_qc_results_CWOWSamplesCohort_with_sr",
+                               "with_sr_merged_raw_count_matrix_unfiltered.tsv")
+
+# Cohort confidence filter outputs (step not yet ported to with_sr; used by 02d/02e)
+CONFIDENCE_FILTER_DIR <- file.path(ISOMATCH_DIR, "04_confidence_filter_with_sr_n276")
+CONFIDENCE_FILTER_PREFIX <- "CWOW_with_sr_n276"
+# e.g. confidence_filter_file("confidence_filtered.counts.tsv.gz"),
+#      confidence_filter_file("transcript_to_gene.tsv.gz"),
+#      confidence_filter_file("confidence_filtered.gtf.gz", scenario = "stringent")
+confidence_filter_file <- function(type, scenario = "moderate") {
+  file.path(CONFIDENCE_FILTER_DIR, scenario, paste0(CONFIDENCE_FILTER_PREFIX, ".", type))
+}
+
+# Merged samples = merge manifest. 01b already requires it to equal the cohort
+# list minus skipped_samples.tsv, and to match the tracking file and count matrix.
+if (file.exists(MANIFEST)) {
+  EXPECTED_SAMPLE_IDS <- trimws(fread(MANIFEST, header = FALSE, sep = "\t")[[1L]])
+  if (anyDuplicated(EXPECTED_SAMPLE_IDS)) stop("Duplicate sample IDs in ", MANIFEST)
+} else {
+  message("Merge manifest not found (run 01b first); EXPECTED_SAMPLE_IDS is empty: ", MANIFEST)
+  EXPECTED_SAMPLE_IDS <- character(0)
+}
+EXPECTED_SAMPLES <- length(EXPECTED_SAMPLE_IDS)
+
+# Exact path of a sample's with_sr rescued SQANTI3 classification (same layout as 01b):
+# <PREMERGE_DIR>/<project>/<project>/rna/isoforms/isoseq/<sample>/<sample><suffix>
+with_sr_classification_path <- function(sample_id) {
+  project <- sub("-.*$", "", sample_id)
+  file.path(PREMERGE_DIR, project, project, "rna/isoforms/isoseq", sample_id,
+            paste0(sample_id, WITH_SR_CLASS_SUFFIX))
+}
+
+# Oarfish quantification (GrandCanyon layout):
+# <PREMERGE_DIR>/<project>/<project>/rna/quant/oarfish/<sample>/<sample>.<reference>.quant
+OARFISH_ISOMATCH_REF <- "CWOWSamplesCohort_merged"   # Oarfish reference = IsoMatch merge
+OARFISH_GENCODE_REF <- "gencode_v38_annotation"
+oarfish_quant_path <- function(sample_id, reference_name = OARFISH_ISOMATCH_REF) {
+  project <- sub("-.*$", "", sample_id)
+  file.path(PREMERGE_DIR, project, project, "rna/quant/oarfish", sample_id,
+            paste0(sample_id, ".", reference_name, ".quant"))
+}
+
+# One row per sample: quant path, size, modified time and status
+# (ok / missing_or_empty / older_than_current_merged_GTF).
+# IsoMatch transcript IDs (ISOMT_<n>) are reused between merges but denote
+# different transcripts, so IsoMatch quants made before the current merged
+# GTF belong to an older merge and must not be used.
+oarfish_quant_manifest <- function(reference_name = OARFISH_ISOMATCH_REF,
+                                   sample_ids = EXPECTED_SAMPLE_IDS) {
+  tab <- data.table(sample_id = sample_ids,
+                    path = oarfish_quant_path(sample_ids, reference_name))
+  info <- file.info(tab$path)
+  tab[, `:=`(size = as.numeric(info$size), modified = info$mtime)]
+  tab[, status := fifelse(is.na(size) | size == 0, "missing_or_empty", "ok")]
+  if (identical(reference_name, OARFISH_ISOMATCH_REF)) {
+    if (!file.exists(MERGED_GTF)) stop("Missing current merged GTF: ", MERGED_GTF)
+    merged_time <- file.info(MERGED_GTF)$mtime
+    tab[status == "ok" & modified < merged_time, status := "older_than_current_merged_GTF"]
+  }
+  tab[]
+}
+
+# ============================================================
+# Differential analysis (04a DTE, 04b satuRn DTU) and downstream 05/06 outputs
+# ============================================================
+# Each 04a run writes an immutable DTE_ROOT/snapshot_<time>/ folder. 05/06 DTE
+# outputs are written INSIDE that snapshot (DTE_with_gene_names/, DTE_Figures/,
+# ...) so results from different runs can never mix. 04b writes DTU_DIR and
+# records the DTE snapshot it used in DTU_DIR/DTE_snapshot_used.txt.
+DTE_ROOT <- file.path(RESULTS_DIR, paste0("DTE_Oarfish_IsoMatchMerge_", RUN_TAG))
+DTU_DIR <- file.path(RESULTS_DIR, paste0("DTU_satuRn_pairwise_prop01_gene5_samples10_", RUN_TAG))
+GENCODE_GTF <- "/tgen_labs/jfryer/projects/references/human/GRCh38/gencode.v38.annotation.gtf"
+
+# Pairwise disease contrasts (numerator, denominator), tested in 04a and 04b
+DISEASE_COMPARISONS <- list(
+  AD_vs_CONTROL     = c("AD", "CONTROL"),
+  LBD_S_vs_CONTROL  = c("LBD_S", "CONTROL"),
+  LBD_AS_vs_CONTROL = c("LBD_AS", "CONTROL"),
+  LBD_ATS_vs_CONTROL = c("LBD_ATS", "CONTROL"),
+  LBD_S_vs_AD       = c("LBD_S", "AD"),
+  LBD_AS_vs_AD      = c("LBD_AS", "AD"),
+  LBD_ATS_vs_AD     = c("LBD_ATS", "AD"),
+  LBD_AS_vs_LBD_S   = c("LBD_AS", "LBD_S"),
+  LBD_ATS_vs_LBD_S  = c("LBD_ATS", "LBD_S"),
+  LBD_ATS_vs_LBD_AS = c("LBD_ATS", "LBD_AS")
+)
+TDP43_COMPARISON <- "TDP43_positive_vs_negative"
+ALL_COMPARISONS <- c(names(DISEASE_COMPARISONS), TDP43_COMPARISON)
+DISEASE_VS_CONTROL <- grep("_vs_CONTROL$", names(DISEASE_COMPARISONS), value = TRUE)
+
+# Display label for a comparison name, e.g. "LBD(S) vs Control", "TDP-43 + vs -"
+comparison_label <- function(nm) {
+  out <- vapply(nm, function(x) {
+    if (x == TDP43_COMPARISON) return("TDP-43 + vs -")
+    p <- DISEASE_COMPARISONS[[x]]
+    if (is.null(p)) return(x)
+    paste(group_labels[p[1]], "vs", group_labels[p[2]])
+  }, character(1))
+  unname(out)
+}
+comparison_factor <- function(nm) {
+  factor(comparison_label(nm), levels = comparison_label(ALL_COMPARISONS))
+}
+
+# DTE snapshot folder. snapshot = NULL picks the newest snapshot in DTE_ROOT
+# that contains all 'required' files (default: a finished 04a run); otherwise
+# the given folder (full path or "snapshot_<time>") is checked and returned.
+DTE_COMPLETE_FILES <- c("DTE_all_comparisons_summary.tsv", "disease_model_metadata.tsv",
+                        "globally_retained_transcripts.tsv.gz", "quant_manifest.tsv")
+dte_snapshot <- function(snapshot = NULL, required = DTE_COMPLETE_FILES) {
+  if (is.null(snapshot)) {
+    snaps <- sort(list.files(DTE_ROOT, pattern = "^snapshot_", full.names = TRUE),
+                  decreasing = TRUE)
+    snaps <- snaps[vapply(snaps, function(d) all(file.exists(file.path(d, required))),
+                          logical(1))]
+    if (!length(snaps)) stop("No complete DTE snapshot in ", DTE_ROOT,
+                             "; run 04_oarfish_DTE_DTU/04a_DTE_Oarfish_IsoMatchMerge.R first")
+    return(snaps[1])
+  }
+  if (!grepl("/", snapshot)) snapshot <- file.path(DTE_ROOT, snapshot)
+  miss <- required[!file.exists(file.path(snapshot, required))]
+  if (length(miss)) stop("DTE snapshot ", snapshot, " is missing: ", paste(miss, collapse = ", "))
+  snapshot
+}
+
+# DTE snapshot that the current 04b satuRn results were built from
+dtu_dte_snapshot <- function() {
+  f <- file.path(DTU_DIR, "DTE_snapshot_used.txt")
+  if (!file.exists(f)) stop("Missing ", f, "; run 04_oarfish_DTE_DTU/04b_DTU_satuRn_Oarfish_IsoMatchMerge.R")
+  s <- readLines(f, n = 1L)
+  if (!dir.exists(s)) stop("DTE snapshot used by DTU no longer exists: ", s)
+  s
+}
 
 # ============================================================
 # Neuropathological groups: codes, display labels, colors

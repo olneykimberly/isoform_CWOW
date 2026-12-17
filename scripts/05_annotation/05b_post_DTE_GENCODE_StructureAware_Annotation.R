@@ -8,10 +8,14 @@
 #   from the completed Oarfish DESeq2 DTE analysis.
 #
 # INPUT DTE SNAPSHOT
-#   results/DTE_Oarfish_IsoMatchMerge/snapshot_20261012_194009/
+#   Newest finished 04a snapshot (or DTE_SNAPSHOT below) in
+#   results/DTE_Oarfish_IsoMatchMerge_with_sr_n276/
+#   IsoMatch structures: with_sr moderate confidence-filtered GTF.
 #
 # OUTPUT
-#   results/DTE_Oarfish_IsoMatchMerge/DTE_with_gene_names/
+#   <DTE snapshot>/DTE_with_gene_names/
+#   (inside the snapshot: ISOMT IDs differ between merges, so an annotation map
+#   must never be reused across snapshots/merges)
 #
 #   Each comparison receives:
 #     DTE_results_structure_annotated.tsv.gz
@@ -62,46 +66,22 @@ suppressPackageStartupMessages({
 # 2. EDITABLE SETTINGS
 # ============================================================================
 
-PROJECT_ROOT <- paste0(
-  "/tgen_labs/jfryer/kolney/LBD_CWOW/",
-  "isoform_CWOW"
-)
-
-ISOMATCH_BASE <- file.path(
-  PROJECT_ROOT,
-  "results",
-  "isomatch_outputs"
-)
+source("/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R")
 
 SCENARIO <- "moderate"
 
-ISOMATCH_GTF <- file.path(
-  ISOMATCH_BASE,
-  "04_confidence_filter_rescuedLR_274",
-  SCENARIO,
-  "CWOW_274_rescuedLR.confidence_filtered.gtf.gz"
-)
+# with_sr confidence-filtered IsoMatch GTF (paths in cwow_plot_functions.R)
+ISOMATCH_GTF <- confidence_filter_file("confidence_filtered.gtf.gz", SCENARIO)
 
-GENCODE_GTF <- paste0(
-  "/tgen_labs/jfryer/projects/references/",
-  "human/GRCh38/gencode.v38.annotation.gtf"
-)
+# GENCODE_GTF (v38) comes from cwow_plot_functions.R
 
-DTE_ROOT <- file.path(
-  PROJECT_ROOT,
-  "results",
-  "DTE_Oarfish_IsoMatchMerge"
-)
+# NULL = newest finished 04a snapshot; or e.g. "snapshot_20270101_120000"
+DTE_SNAPSHOT <- NULL
+DTE_DIR <- dte_snapshot(DTE_SNAPSHOT)
 
-# Use the exact completed DTE snapshot.
-DTE_DIR <- file.path(
-  DTE_ROOT,
-  "snapshot_20261012_194009"
-)
-
-# All annotated outputs go here.
+# All annotated outputs go inside the snapshot.
 OUT_DIR <- file.path(
-  DTE_ROOT,
+  DTE_DIR,
   "DTE_with_gene_names"
 )
 
@@ -132,7 +112,8 @@ if (!dir.exists(DTE_DIR)) {
 }
 
 if (!file.exists(ISOMATCH_GTF)) {
-  stop("Missing IsoMatch GTF: ", ISOMATCH_GTF)
+  stop("Missing IsoMatch GTF: ", ISOMATCH_GTF,
+       "\nRun the with_sr cohort confidence filter first.")
 }
 
 if (!file.exists(GENCODE_GTF)) {
@@ -178,11 +159,15 @@ log_msg("GENCODE GTF: ", GENCODE_GTF)
 # 4. DISCOVER DTE RESULT FILES
 # ============================================================================
 
+# Only the per-comparison folders written by 04a
+comparison_dirs <- file.path(DTE_DIR, ALL_COMPARISONS)
+comparison_dirs <- comparison_dirs[dir.exists(comparison_dirs)]
+
 result_files <- list.files(
-  DTE_DIR,
+  comparison_dirs,
   pattern = "\\.tsv(\\.gz)?$",
   full.names = TRUE,
-  recursive = TRUE
+  recursive = FALSE
 )
 
 result_files <- result_files[

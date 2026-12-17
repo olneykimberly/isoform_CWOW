@@ -1,13 +1,16 @@
 # Oarfish quantification: incremental filtering sensitivity, two references.
 # Source in Posit Workbench; no command-line arguments.
 # No DESeq2 fits. Only finished, readable quant files are included.
+# Cohort: the with_sr (n = 276) merge manifest. IsoMatch quant files must be
+# newer than the current merged GTF: ISOMT IDs are reused between merges but
+# denote different transcripts, so quants against an older merge are excluded.
+# Paths, cohort and plot style come from cwow_plot_functions.R.
 
 # ----------------------------- USER SETTINGS -----------------------------
-PREMERGE_DIR <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/grandcanyon/results'
-BASE <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/results/isomatch_outputs'
-MODERATE_MAP <- file.path(BASE, '04_confidence_filter_rescuedLR_274', 'moderate',
-                          'CWOW_274_rescuedLR.transcript_to_gene.tsv.gz')
-OUT <- file.path(dirname(BASE), 'DTE_SingleModelFit', 'moderate', 'Oarfish_Filter_Sensitivity')
+source('/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R')
+MODERATE_MAP <- confidence_filter_file('transcript_to_gene.tsv.gz')
+OUT <- file.path(RESULTS_DIR, paste0('Oarfish_Filter_Sensitivity_', RUN_TAG))
+QUANT_REFERENCES <- c(IsoMatch_moderate=OARFISH_ISOMATCH_REF, GENCODE_v38=OARFISH_GENCODE_REF)
 COUNT_THRESHOLDS <- c(1, 2, 5, 10, 15, 20, 25)
 SAMPLE_THRESHOLDS <- c(1, 2, 5, 10, 15, 20, 25)
 # Counts are estimated Oarfish read counts, not IsoMatch FL counts.
@@ -18,28 +21,12 @@ SAVE_CHECKPOINT_EVERY <- 1L
 REBUILD_CHECKPOINTS <- FALSE
 # -------------------------------------------------------------------------
 
-for (p in c('data.table', 'ggplot2')) if (!requireNamespace(p, quietly = TRUE)) stop('Install ', p)
-suppressPackageStartupMessages(library(data.table))
-suppressPackageStartupMessages(library(ggplot2))
 dir.create(OUT, recursive = TRUE, showWarnings = FALSE)
 LOG <- file.path(OUT, paste0('Oarfish_filter_', format(Sys.time(), '%Y%m%d_%H%M%S'), '.log'))
 con <- file(LOG, 'wt')
 log_msg <- function(...) {
   x <- paste0(format(Sys.time(), '%Y-%m-%d %H:%M:%S'), ' | ', paste0(..., collapse = ''))
   cat(x, '\n'); cat(x, '\n', file = con); flush(con)
-}
-GROUP_LEVELS <- c('Control', 'AD(AT)', 'LBD(S)', 'LBD(AS)', 'LBD(ATS)')
-GROUP_COLORS <- c('Control'='#377EB8', 'AD(AT)'='#E41A1C',
-                  'LBD(S)'='#6A3D9A', 'LBD(AS)'='#9E9AC8', 'LBD(ATS)'='#636363')
-group_of <- function(sample) {
-  suffix <- sub('^.*-', '', sample)
-  # Match longest hyphenated suffix first.
-  if (grepl('-CONTROL$', sample, ignore.case=TRUE)) return('Control')
-  if (grepl('-LBD-ATS$', sample, ignore.case=TRUE)) return('LBD(ATS)')
-  if (grepl('-LBD-AS$', sample, ignore.case=TRUE)) return('LBD(AS)')
-  if (grepl('-LBD-S$', sample, ignore.case=TRUE)) return('LBD(S)')
-  if (grepl('-AD-AT$', sample, ignore.case=TRUE) || grepl('-AD$', sample, ignore.case=TRUE)) return('AD(AT)')
-  NA_character_
 }
 
 # Oarfish versions may differ in column labels. Require an explicit count column.
@@ -64,80 +51,58 @@ read_quant <- function(path) {
   q
 }
 
-# Discovery accepts both *.quant files and *.quant/quant.sf directories if needed.
+# Quant paths and the stale-merge check come from oarfish_quant_manifest()
+# in cwow_plot_functions.R.
 find_quant <- function() {
-  if (!dir.exists(PREMERGE_DIR)) stop('Missing PREMERGE_DIR: ', PREMERGE_DIR)
-  log_msg('Discovering completed quant files under ', PREMERGE_DIR)
-  files <- list.files(PREMERGE_DIR, recursive=TRUE, full.names=TRUE,
-                      pattern='(CWOWSamplesCohort_merged|gencode_v38_annotation)\\.quant$')
-  files <- files[file.exists(files) & !dir.exists(files)]
-  # Some quantifiers store an abundance table inside a .quant directory.
-  dirs <- list.dirs(PREMERGE_DIR, recursive=TRUE, full.names=TRUE)
-  dirs <- dirs[grepl('(CWOWSamplesCohort_merged|gencode_v38_annotation)\\.quant$', dirs)]
-  if (length(dirs)) {
-    for (d in dirs) {
-      candidates <- file.path(d, c('quant.sf','quant.tsv','abundance.tsv'))
-      candidates <- candidates[file.exists(candidates)]
-      if (length(candidates)) files <- c(files, candidates[1])
-    }
-  }
-  files <- unique(files)
-  if (!length(files)) stop('No .quant files found. Check PREMERGE_DIR and quant file naming.')
-  # Extract sample from quant basename, or enclosing directory if quant is a directory.
-  nm <- basename(files)
-  nested <- nm %in% c('quant.sf','quant.tsv','abundance.tsv')
-  nm[nested] <- basename(dirname(files[nested]))
-  kind <- ifelse(grepl('CWOWSamplesCohort_merged', nm, fixed=TRUE), 'IsoMatch_moderate', 'GENCODE_v38')
-  sample <- sub('\\.(CWOWSamplesCohort_merged|gencode_v38_annotation)\\.quant$', '', nm)
-  info <- file.info(files)
-  tab <- data.table(path=files, sample_id=sample, reference=kind,
-                    size=as.numeric(info$size), mtime=as.numeric(info$mtime))
-  tab <- tab[!is.na(size) & size > 0]
-  setorder(tab, reference, sample_id, -mtime)
-  if (anyDuplicated(tab[, .(reference,sample_id)])) {
-    log_msg('WARNING duplicate quant files for same sample/reference: using newest')
-    tab <- unique(tab, by=c('reference','sample_id'))
-  }
-  tab[, group := vapply(sample_id, group_of, character(1))]
+  if (!EXPECTED_SAMPLES) stop('No merged samples: merge manifest missing (', MANIFEST, ')')
+  log_msg('Looking up Oarfish quant files for ', EXPECTED_SAMPLES, ' merged samples')
+  tab <- rbindlist(lapply(names(QUANT_REFERENCES), function(k)
+    oarfish_quant_manifest(QUANT_REFERENCES[[k]])[, reference := k]))
+  tab[, mtime := as.numeric(modified)]
+  tab[, group := as.character(as_group_factor(sub('^CWOW_[^-]+-', '', sample_id)))]
   fwrite(tab, file.path(OUT, 'discovered_quant_files.tsv'), sep='\t')
-  tab
+  st <- tab[, .N, by=.(reference, status)]
+  log_msg('Quant file status: ', paste(st$reference, st$status, st$N, sep=':', collapse='; '))
+  if (tab[reference == 'IsoMatch_moderate', any(status == 'older_than_current_merged_GTF')])
+    log_msg('WARNING IsoMatch quants older than ', MERGED_GTF,
+            ' were made against a previous merge and are EXCLUDED; re-run Oarfish against the current merge.')
+  tab[status == 'ok']
 }
 
 plot_outputs <- function(dt, ref_dir, reference, n_samples) {
   dt[, count_threshold := factor(count_threshold, levels=COUNT_THRESHOLDS)]
   dt[, sample_threshold := factor(sample_threshold, levels=SAMPLE_THRESHOLDS)]
-  main_title <- paste0(reference, ' | ', n_samples, ' completed samples')
+  ref_label <- sub('_', ' ', reference)
+  # Retained transcripts for each threshold pair; n = usable samples in the title
   p1 <- ggplot(dt, aes(x=sample_threshold, y=count_threshold, fill=n_retained)) +
-    geom_tile(color='white', linewidth=0.35) +
-    geom_text(aes(label=format(n_retained, big.mark=',', scientific=FALSE),
-                  color=n_retained < 200000), size=3.3) +
+    geom_tile(color='white', linewidth=0.3) +
+    geom_text(aes(label=label_comma()(n_retained), color=n_retained < 200000),
+              size=(font_size-2.5)/.pt) +
     scale_color_manual(values=c('TRUE'='white','FALSE'='black'), guide='none') +
-    scale_fill_viridis_c(option='C', labels=scales::label_comma()) +
-    labs(title='Oarfish estimated-count filtering sensitivity', subtitle=main_title,
-         x='Minimum number of samples', y='Minimum estimated counts per sample',
-         fill='Retained transcripts') +
-    theme_bw(base_size=12) + theme(panel.grid=element_blank())
+    scale_fill_viridis_c(option='C', labels=label_comma(), name='Retained') +
+    labs(title=paste0(ref_label, ': filter sensitivity (n = ', n_samples, ')'),
+         x='Minimum samples', y='Minimum estimated counts') +
+    theme_cwow(legend_position='right') + theme(panel.grid=element_blank())
   p2 <- ggplot(dt, aes(x=as.numeric(as.character(sample_threshold)), y=n_retained,
                        color=count_threshold, group=count_threshold)) +
-    geom_line(linewidth=0.9) + geom_point(size=2) +
+    geom_line(linewidth=line_width) + geom_point(size=point_size) +
     scale_x_continuous(breaks=SAMPLE_THRESHOLDS) +
-    scale_y_continuous(labels=scales::label_comma()) +
-    labs(title='Transcript retention by sample prevalence', subtitle=main_title,
-         x='Minimum number of samples', y='Transcripts retained',
-         color='Minimum estimated counts') + theme_bw(base_size=12)
+    scale_y_continuous(labels=label_comma()) +
+    scale_color_viridis_d(option='C', end=.9) +
+    labs(title=paste0(ref_label, ': transcripts retained'),
+         x='Minimum samples', y='Transcripts retained', color='Min counts') +
+    theme_cwow(legend_position='right')
   p3 <- ggplot(dt, aes(x=as.numeric(as.character(sample_threshold)), y=pct_retained,
                        color=count_threshold, group=count_threshold)) +
-    geom_line(linewidth=0.9) + geom_point(size=2) +
+    geom_line(linewidth=line_width) + geom_point(size=point_size) +
     scale_x_continuous(breaks=SAMPLE_THRESHOLDS) +
-    labs(title='Percentage of transcripts retained', subtitle=main_title,
-         x='Minimum number of samples', y='% of reference transcript universe',
-         color='Minimum estimated counts') + theme_bw(base_size=12)
-  plots <- list('01_Heatmap_retained_transcripts'=p1,
-                '02_Retention_curves'=p2, '03_Percent_retained'=p3)
-  for (nm in names(plots)) {
-    ggsave(file.path(ref_dir,paste0(nm,'.png')), plots[[nm]], width=10, height=7, dpi=300)
-    ggsave(file.path(ref_dir,paste0(nm,'.pdf')), plots[[nm]], width=10, height=7)
-  }
+    scale_color_viridis_d(option='C', end=.9) +
+    labs(title=paste0(ref_label, ': transcripts retained (%)'),
+         x='Minimum samples', y='% of reference transcripts', color='Min counts') +
+    theme_cwow(legend_position='right')
+  save_plot(p1, '01_Heatmap_retained_transcripts', width=4, height=3, out_dir=ref_dir)
+  save_plot(p2, '02_Retention_curves', width=3.5, height=2.5, out_dir=ref_dir)
+  save_plot(p3, '03_Percent_retained', width=3.5, height=2.5, out_dir=ref_dir)
 }
 
 run_reference <- function(manifest, reference, whitelist=NULL) {
@@ -253,14 +218,13 @@ run_reference <- function(manifest, reference, whitelist=NULL) {
   fwrite(bins,file.path(ref_dir,'per_sample_estimated_count_bins.tsv'),sep='\t')
   bins[, bin := factor(bin, levels=c('0','(0,1)','[1,2)','[2,5)','[5,10)','[10,15)','[15,20)','[20,25)','25+'))]
   agg <- bins[, .(mean_transcripts=mean(n_transcripts), median_transcripts=median(n_transcripts)),by=bin]
-  p_dist <- ggplot(agg,aes(x=bin,y=mean_transcripts)) + geom_col(fill='#648FB4') +
-    scale_y_continuous(labels=scales::label_comma()) +
-    labs(title=paste0(reference,' | Estimated-count distribution'),
-         subtitle=paste('Mean number of transcripts per bin across',n_samples,'samples'),
-         x='Oarfish estimated counts per transcript per sample',
-         y='Mean transcripts per sample') + theme_bw(base_size=12)
-  ggsave(file.path(ref_dir,'05_Estimated_count_distribution.png'),p_dist,width=10,height=6,dpi=300)
-  ggsave(file.path(ref_dir,'05_Estimated_count_distribution.pdf'),p_dist,width=10,height=6)
+  # Mean transcripts per bin across usable samples
+  p_dist <- ggplot(agg,aes(x=bin,y=mean_transcripts)) + geom_col(width=.75, fill='#4F83B6') +
+    scale_y_continuous(labels=label_comma(), expand=expansion(mult=c(0,.05))) +
+    labs(title=paste0(sub('_',' ',reference),': estimated-count distribution'),
+         x='Oarfish estimated counts per transcript', y='Mean transcripts per sample') +
+    theme_cwow() + theme_rotate_x()
+  save_plot(p_dist, '05_Estimated_count_distribution', width=3.5, height=2.5, out_dir=ref_dir)
   fwrite(data.table(sample_id=tab$sample_id, included=tab$sample_id %in% sm$sample_id,
                     reference=reference,group=tab$group,path=tab$path),
          file.path(ref_dir,'sample_inclusion.tsv'),sep='\t')
@@ -268,18 +232,10 @@ run_reference <- function(manifest, reference, whitelist=NULL) {
   plot_dt <- copy(grid[!is.na(n_retained)])
   if (nrow(plot_dt)) plot_outputs(plot_dt,ref_dir,reference,n_samples)
   # Estimated-count sample distributions, not FL counts.
-  sm[, group := factor(group,levels=GROUP_LEVELS)]
-  p <- ggplot(sm[!is.na(group)],aes(x=group,y=sum_estimated_counts,fill=group)) +
-    geom_boxplot(outlier.shape=NA,alpha=0.55) +
-    geom_jitter(width=0.16,height=0,size=1.8) +
-    scale_fill_manual(values=GROUP_COLORS,drop=FALSE) +
-    scale_y_continuous(labels=scales::label_comma()) +
-    labs(title=paste0(reference,' | Estimated counts per sample'),
-         subtitle=paste(n_samples,'completed quantifications'),x=NULL,
-         y='Sum of Oarfish estimated counts') +
-    theme_bw(base_size=12) + theme(legend.position='none')
-  ggsave(file.path(ref_dir,'04_Sample_total_estimated_counts_by_group.png'),p,width=9,height=6,dpi=300)
-  ggsave(file.path(ref_dir,'04_Sample_total_estimated_counts_by_group.pdf'),p,width=9,height=6)
+  p <- make_group_boxplot(sm[!is.na(group)], y='sum_estimated_counts',
+                          y_label='Sum of estimated counts',
+                          title=paste0(sub('_',' ',reference),': counts per sample')) + theme_rotate_x()
+  save_plot(p, '04_Sample_total_estimated_counts_by_group', width=3.2, height=2.3, out_dir=ref_dir)
   log_msg('Finished ',reference,'; plots and tables: ',ref_dir)
   invisible(grid)
 }

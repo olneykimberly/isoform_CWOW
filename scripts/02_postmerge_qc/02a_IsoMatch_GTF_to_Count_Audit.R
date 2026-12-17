@@ -4,7 +4,7 @@
 # PURPOSE
 #   Audit transcript representation between the IsoMatch merged transcript
 #   catalog (GTF) and the unfiltered full-length (FL) count matrix for the
-#   274-sample cohort. Identify transcript IDs missing from either file and
+#   276-sample SQANTI3 with_sr cohort. Identify transcript IDs missing from either file and
 #   determine whether GTF-only IDs have records in IsoMatch tracking.
 #   Presence/absence and tracking records do NOT establish why a transcript
 #   is missing (e.g., filtering, zero FL support, or mapping issues).
@@ -14,16 +14,16 @@
 #   before confidence filtering and downstream DTE/DTU input QC/analysis.
 #   This is a read-only audit; it does not alter upstream inputs.
 #
-# INPUTS (paths configured below)
-#   1. CWOWSamplesCohort.merged.gtf.gz
+# INPUTS (paths set in cwow_plot_functions.R; all from scripts/isomatch_outputs/)
+#   1. 02_out_CWOWSamplesCohort/CWOWSamplesCohort.merged.gtf.gz
 #      IsoMatch merged GTF; only transcript features are read.
-#   2. rescuedLR_dedup274_v3_merged_raw_count_matrix_unfiltered.tsv
+#   2. 03_qc_results_CWOWSamplesCohort_with_sr/with_sr_merged_raw_count_matrix_unfiltered.tsv
 #      Unfiltered FL count matrix; only the transcript-ID column is read.
-#   3. CWOWSamplesCohort.track.tsv.gz
+#   3. 02_out_CWOWSamplesCohort/CWOWSamplesCohort.track.tsv.gz
 #      IsoMatch tracking records for merged-to-source transcript associations.
 #
 # OUTPUT DIRECTORY
-#   05_DTE_DTU/merged_GTF_to_count_audit/ (relative to BASE below)
+#   results/merged_GTF_to_count_audit_with_sr_n276/
 #
 # OUTPUT TABLES (.tsv)
 #   GTF_transcripts_absent_from_counts.tsv
@@ -38,7 +38,7 @@
 #   Missing_transcripts_tracking_categories.tsv
 #     Number of GTF-only transcripts in each tracking-evidence category.
 #
-# OUTPUT FIGURES (each saved as .png at 300 DPI and .pdf)
+# OUTPUT FIGURES (small vector PDFs, shared CWOW style from cwow_plot_functions.R)
 #   Figure_01_GTF_vs_unfiltered_count
 #     Bar chart of unique transcript counts in GTF versus count matrix.
 #   Figure_02_missing_transcripts_tracking_evidence
@@ -53,28 +53,16 @@
 #   Tracking audit currently matches the FIRST field of each tracking row;
 #   confirm merged_tx_id is the first tracking column before interpretation.
 # ============================================================================
-suppressPackageStartupMessages({
-  library(data.table)
-  library(ggplot2)
-  library(scales)
-})
-BASE <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/results/isomatch_outputs'
-GTF <- file.path(BASE, '02_out_CWOWSamplesCohort/CWOWSamplesCohort.merged.gtf.gz')
-COUNTS <- file.path(BASE, '03_qc_results_CWOWSamplesCohort_rescuedLR_dedup274_v3/rescuedLR_dedup274_v3_merged_raw_count_matrix_unfiltered.tsv')
-TRACK <- file.path(BASE, '02_out_CWOWSamplesCohort/CWOWSamplesCohort.track.tsv.gz')
-OUT <- file.path(BASE, '../merged_GTF_to_count_audit')
+source('/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R')
+GTF <- MERGED_GTF
+COUNTS <- UNFILTERED_COUNTS
+OUT <- file.path(RESULTS_DIR, paste0('merged_GTF_to_count_audit_', RUN_TAG))
 CHUNK <- 150000L
-DPI <- 300
 for (p in c(GTF, COUNTS, TRACK)) if (!file.exists(p)) stop('Missing file: ', p)
 dir.create(OUT, recursive=TRUE, showWarnings=FALSE)
 write_tsv <- function(x, filename) fwrite(x, file.path(OUT, filename), sep='\t')
-save_figure <- function(p, name, width=10, height=6) {
-  ggsave(file.path(OUT,paste0(name,'.png')),p,width=width,height=height,dpi=DPI,bg='white')
-  ggsave(file.path(OUT,paste0(name,'.pdf')),p,width=width,height=height,bg='white')
-  message('Saved ',name)
-}
 
-# 1. Count-matrix transcript IDs (first column only; no 274-column matrix load)
+# 1. Count-matrix transcript IDs (first column only; sample columns are not loaded)
 message('Reading count-matrix transcript IDs only...')
 counts_header <- names(fread(COUNTS, nrows=0, showProgress=FALSE))
 message('First count-matrix column: ', counts_header[1])
@@ -82,6 +70,10 @@ count_ids <- as.character(fread(COUNTS, select=1L, showProgress=TRUE)[[1L]])
 if (anyNA(count_ids) || anyDuplicated(count_ids)) stop('Count-matrix transcript IDs contain NA or duplicates')
 count_ids <- unique(count_ids)
 message('Count-matrix transcript IDs: ', length(count_ids))
+n_count_samples <- length(counts_header) - 1L
+if (n_count_samples != EXPECTED_SAMPLES || !setequal(counts_header[-1L], EXPECTED_SAMPLE_IDS))
+  stop('Count matrix has ', n_count_samples, ' sample columns that do not match the ',
+       EXPECTED_SAMPLES, '-sample merge manifest: ', COUNTS)
 
 # 2. Stream merged GTF, collecting only transcript features (not exon lines)
 message('Streaming transcript features from merged GTF...')
@@ -156,38 +148,35 @@ write_tsv(missing_audit,'Missing_transcripts_tracking_audit.tsv')
 reason <- missing_audit[,.(n_transcripts=.N),by=tracking_evidence]
 write_tsv(reason,'Missing_transcripts_tracking_categories.tsv')
 
-# 5. Figures
+# 5. Figures (shared CWOW style: theme_cwow, 8 pt, small vector PDFs)
 p1 <- ggplot(stages, aes(x=stage,y=n,fill=stage)) +
   geom_col(width=.65,show.legend=FALSE) +
-  geom_text(aes(label=comma(n)),vjust=-.4,size=4) +
+  geom_text(aes(label=comma(n)),vjust=-.4,size=font_size/.pt) +
   scale_y_continuous(labels=label_comma(),expand=expansion(mult=c(0,.12))) +
   scale_fill_manual(values=c('Merged GTF'='#4F83B6','Unfiltered count matrix'='#E99545')) +
-  labs(title='IsoMatch merged catalog and FL-count matrix',
-       subtitle=paste0(comma(length(missing_ids)),' GTF models absent from count matrix (',
-                       sprintf('%.2f',100*length(missing_ids)/length(gtf_ids)),'%)'),
-       x=NULL,y='Unique transcript models') + theme_classic(base_size=13)
-save_figure(p1,'Figure_01_GTF_vs_unfiltered_count')
+  labs(title='Merged catalog vs FL-count matrix',x=NULL,y='Unique transcript models') +
+  theme_cwow() + theme(legend.position='none')
+save_plot(p1,'Figure_01_GTF_vs_unfiltered_count',width=3.2,height=2.3)
 
 p2 <- ggplot(reason,aes(x=reorder(tracking_evidence,n_transcripts),y=n_transcripts,fill=tracking_evidence)) +
   geom_col(width=.6,show.legend=FALSE) +
-  geom_text(aes(label=comma(n_transcripts)),hjust=-.1,size=4) +
+  geom_text(aes(label=comma(n_transcripts)),hjust=-.1,size=font_size/.pt) +
   coord_flip() +
-  scale_y_continuous(labels=label_comma(),expand=expansion(mult=c(0,.2))) +
+  scale_x_discrete(labels=label_wrap(28)) +
+  scale_y_continuous(labels=label_comma(),expand=expansion(mult=c(0,.25))) +
   scale_fill_manual(values=c('No IsoMatch tracking record'='#963B20',
                              'Has IsoMatch tracking record; no count-matrix row'='#4F83B6')) +
-  labs(title='Tracking evidence for GTF models absent from count matrix',
-       subtitle='Evidence categories, not definitive removal reasons',
-       x=NULL,y='Number of transcript models') + theme_classic(base_size=12)
-save_figure(p2,'Figure_02_missing_transcripts_tracking_evidence',width=11,height=5)
+  labs(title='Tracking evidence for GTF-only models',x=NULL,y='Transcript models') +
+  theme_cwow() + theme(legend.position='none')
+save_plot(p2,'Figure_02_missing_transcripts_tracking_evidence',width=3.5,height=2)
 
 if (any(missing_audit$tracking_rows>0L)) {
   p3 <- ggplot(missing_audit[tracking_rows>0],aes(x=tracking_rows)) +
-    geom_histogram(bins=45,fill='#4F83B6',color='white') +
+    geom_histogram(bins=45,fill='#4F83B6',color='white',linewidth=.1) +
     scale_x_continuous(labels=label_comma()) +
-    labs(title='IsoMatch tracking associations for missing transcript models',
-         subtitle='Number of source tracking records per missing merged transcript',
-         x='Tracking records',y='Missing merged transcript models') + theme_classic(base_size=12)
-  save_figure(p3,'Figure_03_missing_transcripts_tracking_support')
+    labs(title='Tracking records per GTF-only model',
+         x='Tracking records',y='Merged transcript models') + theme_cwow()
+  save_plot(p3,'Figure_03_missing_transcripts_tracking_support',width=3.2,height=2.3)
 }
 message('DONE: ',OUT)
 message('NOTE: Missing from count matrix does NOT prove SQANTI3 filtering or FL=0.')

@@ -1,11 +1,11 @@
 # ============================================================================
-# CWOW | POST-ISOMATCH MODERATE-CONFIDENCE STRUCTURAL CATEGORY QC | 274 samples
+# CWOW | POST-ISOMATCH MODERATE-CONFIDENCE STRUCTURAL CATEGORY QC | with_sr, 276 samples
 # Run interactively in Posit Workbench. No command-line arguments.
 #
 # PURPOSE
 #   Describe the EXACT transcript IDs retained in the moderate-confidence
 #   count matrix used for DTE/DTU. Recover source SQANTI3 structural classes
-#   using IsoMatch tracking + rescued sample-level SQANTI3 classifications.
+#   using IsoMatch tracking + with_sr rescued sample-level SQANTI3 classifications.
 #   No post-merge SQANTI3 reclassification is implied or performed.
 #
 # CLASSIFICATION RULES
@@ -19,10 +19,11 @@
 # INPUTS
 #   1. Moderate-confidence DTE/DTU transcript count matrix (.tsv.gz)
 #   2. IsoMatch merged transcript tracking file (.tsv.gz)
-#   3. Original 274 rescued SQANTI3 classifications
+#   3. Per-sample <sample>.sqanti3_with_sr_rescued_classification.txt (n = 276)
 #   4. Cohort metadata (sample ID, disease group, sex)
 #
-# OUTPUT DIRECTORY: OUT
+# Paths are set in cwow_plot_functions.R.
+# OUTPUT DIRECTORY: OUT (results/postmerge_moderate_structural_QC_with_sr_n276)
 # TABLES (.tsv)
 #   retained_transcript_structural_categories.tsv   One row per retained ISOMT
 #   source_mapping_diagnostics.tsv                 Source/ID match diagnostics
@@ -32,7 +33,7 @@
 #   group_sex_category_composition.tsv             Disease-by-sex detected models + FL
 #   sample_metadata_used.tsv                       Count matrix metadata alignment
 #   category_assignment_overview.tsv               Category assignment QC counts
-# FIGURES (.png and .pdf)
+# FIGURES (small vector PDFs; shared CWOW style from cwow_plot_functions.R)
 #   Figure_01_cohort_unique_category_pie           Unique retained ISOMT composition
 #   Figure_02_cohort_unique_category_counts        Unique retained ISOMT counts
 #   Figure_03_group_category_FL_100pct             FL-weighted disease composition
@@ -49,41 +50,19 @@
 #   where FL > 0, while cohort unique counts count each ISOMT exactly once.
 # ============================================================================
 
-suppressPackageStartupMessages({
-  library(data.table)
-  library(ggplot2)
-  library(scales)
-})
-
 # --- User settings ----------------------------------------------------------
-ROOT <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/'
-BASE <- file.path(ROOT, 'results/isomatch_outputs')
-COUNTS <- file.path(BASE, '04_confidence_filter_rescuedLR_274/moderate/CWOW_274_rescuedLR.confidence_filtered.counts.tsv.gz')
-TRACK <- file.path(BASE, '02_out_CWOWSamplesCohort/CWOWSamplesCohort.track.tsv.gz')
-PREMERGE_DIR <- file.path(ROOT, 'scripts/grandcanyon/results')
-METADATA <- file.path(ROOT, 'scripts/CWOW_full_long_read_cohort_n276.csv')
-OUT <- file.path(ROOT, 'results/postmerge_moderate_structural_QC')
-EXPECTED_SAMPLES <- 274L
+source('/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R')
+COUNTS <- confidence_filter_file('confidence_filtered.counts.tsv.gz')
+OUT <- file.path(RESULTS_DIR, paste0('postmerge_moderate_structural_QC_', RUN_TAG))
 CHUNK <- 150000L
-DPI <- 300
-CATEGORY_LEVELS <- c('FSM','ISM','NIC','NNC','Fusion','Genic','Genic intron',
-                     'Antisense','Intergenic','More junctions','Other','Mixed','Unresolved')
-CATEGORY_COLORS <- c('FSM'='#4F83B6','ISM'='#E99545','NIC'='#F5C342','NNC'='#9D9FA1',
-                     'Fusion'='#75B1D0','Genic'='#79AA5B','Genic intron'='#B99A73',
-                     'Antisense'='#29496C','Intergenic'='#963B20',
-                     'More junctions'='#C65C91','Other'='#B8B8B8',
-                     'Mixed'='#7651A8','Unresolved'='#DADADA')
-GROUP_LEVELS <- c('CONTROL','AD','LBD_S','LBD_AS','LBD_ATS')
-GROUP_LABELS <- c('Control','AD(AT)','LBD(S)','LBD(AS)','LBD(ATS)')
-for (p in c(COUNTS, TRACK, METADATA)) if (!file.exists(p)) stop('Missing input: ',p)
+# Shared SQANTI3 categories/colors, plus the two tracking-derived assignment outcomes
+CATEGORY_LEVELS <- c(category_levels,'Mixed','Unresolved')
+CATEGORY_COLORS <- c(category_colors,'Mixed'='#7651A8','Unresolved'='#DADADA')
+for (p in c(COUNTS, TRACK, METADATA)) if (!file.exists(p)) stop('Missing input: ',p,
+  if (p==COUNTS) paste0('\nRun the with_sr cohort confidence filter (n = ',EXPECTED_SAMPLES,') first.') else '')
 if (!dir.exists(PREMERGE_DIR)) stop('Missing classification directory: ',PREMERGE_DIR)
 dir.create(OUT, recursive=TRUE, showWarnings=FALSE)
 save_tsv <- function(d, file) fwrite(d,file.path(OUT,file),sep='\t',na='NA')
-save_plot <- function(p, stem, w=11, h=7) {
-  ggsave(file.path(OUT,paste0(stem,'.png')),p,width=w,height=h,dpi=DPI,bg='white',limitsize=FALSE)
-  ggsave(file.path(OUT,paste0(stem,'.pdf')),p,width=w,height=h,bg='white',limitsize=FALSE)
-  message('Saved: ',stem)
-}
 normalize_class <- function(x) {
   x <- tolower(trimws(as.character(x)))
   fcase(x %in% c('full-splice_match','full-splice match','fsm'),'FSM',
@@ -96,9 +75,8 @@ normalize_class <- function(x) {
         grepl('antisense',x),'Antisense',grepl('intergenic',x),'Intergenic',
         grepl('more.*junction',x),'More junctions',default='Other')
 }
-plot_theme <- theme_classic(base_size=12)+theme(plot.title=element_text(face='bold'),
-  axis.text.x=element_text(color='black'),legend.position='right')
-category_scale <- function() scale_fill_manual(values=CATEGORY_COLORS,drop=FALSE,name='Structural category')
+category_scale <- function() scale_fill_manual(values=CATEGORY_COLORS,breaks=CATEGORY_LEVELS,
+                                                drop=TRUE,name='Structural category')
 
 # --- 1. Read exact retained transcript catalog and metadata -----------------
 message('Reading retained moderate-confidence count matrix...')
@@ -107,38 +85,33 @@ setnames(counts,1L,'transcript_id')
 if (anyNA(counts$transcript_id) || anyDuplicated(counts$transcript_id))
   stop('Retained count matrix has missing or duplicated transcript IDs.')
 sample_ids <- setdiff(names(counts),'transcript_id')
-if (length(sample_ids)!=EXPECTED_SAMPLES)
-  warning('Expected ',EXPECTED_SAMPLES,' samples; count matrix has ',length(sample_ids))
+if (!setequal(sample_ids,EXPECTED_SAMPLE_IDS))
+  stop('Count matrix samples (n = ',length(sample_ids),') differ from the ',EXPECTED_SAMPLES,
+       '-sample merge manifest; absent: ',paste(head(setdiff(EXPECTED_SAMPLE_IDS,sample_ids),10),collapse=', '))
 meta <- fread(METADATA)
 if (!all(c('Study-Subject-ID','group','Gender') %in% names(meta)))
   stop('Metadata must contain Study-Subject-ID, group, Gender')
 meta[,sample_id:=trimws(as.character(`Study-Subject-ID`))]
 meta[!grepl('^CWOW_',sample_id),sample_id:=paste0('CWOW_',sample_id)]
-meta[,group:=toupper(gsub('[- ]','_',trimws(as.character(group))))]
 meta[,sex:=toupper(trimws(as.character(Gender)))]
 meta[sex %in% c('F','FEMALE','XX'),sex:='XX']
 meta[sex %in% c('M','MALE','XY'),sex:='XY']
 meta <- meta[sample_id %in% sample_ids,.(sample_id,group,sex)]
 if (anyDuplicated(meta$sample_id) || !setequal(meta$sample_id,sample_ids))
   stop('Sample IDs in metadata do not uniquely match count matrix column names.')
-if (any(!meta$group %in% GROUP_LEVELS) || any(!meta$sex %in% c('XX','XY')))
-  stop('Unexpected disease group or sex in metadata.')
-meta[,group:=factor(group,levels=GROUP_LEVELS,labels=GROUP_LABELS)]
+if (any(!meta$sex %in% c('XX','XY'))) stop('Unexpected sex in metadata.')
+meta[,group:=as_group_factor(group)]
 meta[,sex:=factor(sex,levels=c('XX','XY'))]
 setkey(meta,sample_id)
 save_tsv(meta,'sample_metadata_used.tsv')
 retained_ids <- counts$transcript_id
 message('Retained transcripts: ',format(length(retained_ids),big.mark=','))
 
-# --- 2. Identify rescued sample SQANTI3 files -------------------------------
-files <- list.files(PREMERGE_DIR,pattern='_rescued_classification\\.txt(\\.gz)?$',
-                    recursive=TRUE,full.names=TRUE)
-files <- files[!grepl('sqanti3_with_sr|with_sr',files,ignore.case=TRUE)]
-file_ids <- sub('_rescued_classification\\.txt(\\.gz)?$','',basename(files))
-file_index <- data.table(sample_id=file_ids,path=files)[sample_id %in% sample_ids]
-if (anyDuplicated(file_index$sample_id)) stop('Duplicate rescued SQANTI3 files for sample(s).')
-if (!setequal(file_index$sample_id,sample_ids))
-  stop('Missing rescued SQANTI3 files: ',paste(setdiff(sample_ids,file_index$sample_id),collapse=', '))
+# --- 2. Locate with_sr rescued sample SQANTI3 files (exact paths, as in 01b) -
+file_index <- data.table(sample_id=sample_ids,path=with_sr_classification_path(sample_ids))
+absent <- file_index[!file.exists(path) | file.size(path)==0]
+if (nrow(absent))
+  stop('Missing/empty with_sr rescued SQANTI3 files: ',paste(head(absent$path,10),collapse=', '))
 setkey(file_index,sample_id)
 
 # --- 3. Stream IsoMatch tracking; keep retained ISOMT source mappings -------
@@ -272,69 +245,67 @@ sex_cat[,pct_detected:=100*detected_transcripts/sum(detected_transcripts),by=.(g
 sex_cat[,pct_FL:=100*FL_support/sum(FL_support),by=.(group,sex)]
 save_tsv(sex_cat,'group_sex_category_composition.tsv')
 
-# --- 7. Figures (same SQANTI3 palette as pre-merge QC) ----------------------
+# --- 7. Figures (shared CWOW style: theme_cwow, 8 pt, small vector PDFs) ----
+# Category labels are tracking-derived source SQANTI3 classes (see header).
 make_pie <- function(d) {
   d <- copy(d[n_unique_transcripts>0])
   d[,category:=factor(as.character(category),levels=CATEGORY_LEVELS)]
+  setorder(d,category)
   present <- as.character(d$category)
   labels <- paste0(present,' (',sprintf('%.1f%%',d$pct_unique),')')
   ggplot(d,aes(x=1,y=n_unique_transcripts,fill=category))+
     geom_col(width=1,color='white',linewidth=.25)+coord_polar(theta='y')+
-    scale_fill_manual(values=CATEGORY_COLORS,breaks=present,labels=labels,drop=TRUE)+
-    xlim(.5,1.5)+labs(title='Moderate-confidence merged transcript catalog',
-      subtitle='Unique retained ISOMT models; tracking-derived SQANTI3 categories')+
-    theme_void(base_size=12)+theme(plot.title=element_text(face='bold'))
+    scale_fill_manual(values=CATEGORY_COLORS,breaks=present,labels=labels,drop=TRUE,name=NULL)+
+    xlim(.5,1.5)+labs(title='Moderate-confidence merged catalog')+
+    theme_cwow(legend_position='right')+
+    theme(axis.text=element_blank(),axis.ticks=element_blank(),
+          axis.title=element_blank(),panel.grid=element_blank(),panel.border=element_blank())
 }
-save_plot(make_pie(cohort),'Figure_01_cohort_unique_category_pie')
+save_plot(make_pie(cohort),'Figure_01_cohort_unique_category_pie',width=3,height=2)
 p2 <- ggplot(cohort,aes(category,n_unique_transcripts,fill=category))+
-  geom_col()+category_scale()+scale_y_continuous(labels=label_comma())+
-  labs(title='Structural composition of retained merged transcript models',
-       subtitle='Each moderate-confidence ISOMT counted once',x=NULL,y='Unique transcripts')+
-  plot_theme+theme(axis.text.x=element_text(angle=35,hjust=1))
-save_plot(p2,'Figure_02_cohort_unique_category_counts',12,7)
+  geom_col(width=.75)+category_scale()+scale_y_continuous(labels=label_comma())+
+  labs(title='Retained merged transcript models',x=NULL,y='Unique transcripts')+
+  theme_cwow()+theme_rotate_x()+theme(legend.position='none')
+save_plot(p2,'Figure_02_cohort_unique_category_counts',width=5,height=2.3)
 p3 <- ggplot(group_cat,aes(group,FL_support,fill=category))+
-  geom_col(position='fill',width=.78)+category_scale()+
+  geom_col(position='fill',width=.75)+category_scale()+
   scale_y_continuous(labels=percent_format())+
-  labs(title='Post-merge structural categories by disease group',
-       subtitle='Aggregated FL counts from the moderate-confidence DTE/DTU input matrix',
-       x=NULL,y='FL-read support (%)')+plot_theme
-save_plot(p3,'Figure_03_group_category_FL_100pct')
+  labs(title='Structural categories by group (FL)',x=NULL,y='FL-read support (%)')+
+  theme_cwow(legend_position='right')+theme_rotate_x()
+save_plot(p3,'Figure_03_group_category_FL_100pct',width=3.2,height=2.3)
+# Each ISOMT counted once per sample where FL > 0; not unique within group
 p4 <- ggplot(group_cat,aes(group,detected_transcripts,fill=category))+
-  geom_col(position='fill',width=.78)+category_scale()+
+  geom_col(position='fill',width=.75)+category_scale()+
   scale_y_continuous(labels=percent_format())+
-  labs(title='Detected merged transcripts by disease group',
-       subtitle='Each ISOMT counted once per sample where FL > 0; not unique within group',
-       x=NULL,y='Detected transcript observations (%)')+plot_theme
-save_plot(p4,'Figure_04_group_category_detected_100pct')
+  labs(title='Detected transcripts by group',x=NULL,y='Detected observations (%)')+
+  theme_cwow(legend_position='right')+theme_rotate_x()
+save_plot(p4,'Figure_04_group_category_detected_100pct',width=3.2,height=2.3)
 sample_cat[,sample_order:=factor(sample_id,levels=meta[order(group,sample_id),sample_id])]
 p5 <- ggplot(sample_cat,aes(sample_order,FL_support,fill=category))+
-  geom_col(position='fill',width=1)+category_scale()+facet_grid(~group,scales='free_x',space='free_x')+
-  scale_y_continuous(labels=percent_format())+
-  labs(title='Moderate-confidence structural composition across samples',
-       subtitle='FL-weighted; each bar is one individual',x='Individual samples',y='FL-read support (%)')+
-  plot_theme+theme(axis.text.x=element_blank(),axis.ticks.x=element_blank())
-save_plot(p5,'Figure_05_sample_category_FL_100pct',17,7)
+  geom_col(position='fill',width=1)+category_scale()+
+  facet_grid(~group,scales='free_x',space='free_x')+
+  scale_y_continuous(labels=percent_format(),expand=expansion(mult=c(0,.01)))+
+  labs(title='Structural categories per individual (FL)',x='Individual samples',y='FL-read support (%)')+
+  guides(fill=guide_legend(nrow=2,byrow=TRUE))+
+  theme_cwow()+theme_blank_x()+
+  theme(panel.spacing.x=unit(1,'pt'),panel.grid.major.y=element_blank())
+save_plot(p5,'Figure_05_sample_category_FL_100pct',width=7.2,height=2.6)
 p6 <- ggplot(sex_cat,aes(group,FL_support,fill=category))+
-  geom_col(position='fill',width=.78)+facet_wrap(~sex,ncol=1)+category_scale()+
+  geom_col(position='fill',width=.75)+facet_wrap(~sex,nrow=1)+category_scale()+
   scale_y_continuous(labels=percent_format())+
-  labs(title='Post-merge structural categories by disease group and sex',
-       subtitle='Moderate-confidence transcripts; aggregated FL-read support',
-       x=NULL,y='FL-read support (%)')+plot_theme
-save_plot(p6,'Figure_06_group_sex_category_FL_100pct',11,10)
-p7 <- ggplot(sample_cat,aes(group,pct_FL/100,fill=category))+
-  geom_boxplot(outlier.alpha=.15)+facet_wrap(~category,ncol=3,scales='free_y')+
-  category_scale()+scale_y_continuous(labels=percent_format())+
-  labs(title='Between-sample variation in structural category support',
-       subtitle='Within-sample FL fractions; one observation per individual',
-       x=NULL,y='Within-sample FL fraction')+plot_theme+
-  theme(legend.position='none',axis.text.x=element_text(angle=35,hjust=1))
-save_plot(p7,'Figure_07_sample_category_distributions',14,12)
+  labs(title='Structural categories by group and sex (FL)',x=NULL,y='FL-read support (%)')+
+  theme_cwow(legend_position='right')+theme_rotate_x()
+save_plot(p6,'Figure_06_group_sex_category_FL_100pct',width=5,height=2.4)
+p7 <- make_group_boxplot(sample_cat[,.(group,category,pct_FL=pct_FL/100)],y='pct_FL',
+  y_label='Within-sample FL fraction',facet='category',ncol=4,y_labels=percent_format(),
+  title='Structural category fractions per individual',show_points=FALSE)+
+  theme_rotate_x()
+save_plot(p7,'Figure_07_sample_category_distributions',width=7.2,height=5)
 qc <- assignment[,.(n_transcripts=.N),by=assignment_status]
-p8 <- ggplot(qc,aes(reorder(assignment_status,n_transcripts),n_transcripts,fill=assignment_status))+
-  geom_col(show.legend=FALSE)+coord_flip()+scale_y_continuous(labels=label_comma())+
-  labs(title='Source classification assignment quality',
-       subtitle='Concordance and completeness of IsoMatch-to-SQANTI3 mapping',
-       x=NULL,y='Retained merged transcripts')+theme_classic(base_size=12)
-save_plot(p8,'Figure_08_category_assignment_QC')
+p8 <- ggplot(qc,aes(reorder(assignment_status,n_transcripts),n_transcripts))+
+  geom_col(width=.65,fill='#4F83B6')+coord_flip()+scale_y_continuous(labels=label_comma())+
+  labs(title='Source category assignment',x=NULL,y='Retained merged transcripts')+
+  theme_cwow()
+save_plot(p8,'Figure_08_category_assignment_QC',width=3.2,height=2)
 message('DONE: ',OUT)
 message('Review category_assignment_overview.tsv and source_mapping_diagnostics.tsv before interpreting category plots.')

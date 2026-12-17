@@ -1,49 +1,40 @@
-# 07 | CWOW satuRn DTU poster heatmap and Up/Down UpSet plots
-# Matches the DTU poster script styling, sizes, colors and exact intersections.
-# Run interactively in Posit Workbench. No satuRn refitting or GTF import.
+# CWOW satuRn DTU: disease-vs-control count heatmap and Up/Down UpSet plots
+# Same layout as 06e (DTE). Run interactively in Posit Workbench after 05c.
+# No satuRn refitting or GTF import.
 # Transcript usage effect (satuRn estimates) determines direction; BH FDR determines significance.
+# Input/output: DTU_DIR/GENCODE_annotated -> DTU_DIR/DTU_Figures_GENCODE/DTU_heatmap_UpSet/.
+# Paths/style: cwow_plot_functions.R.
 
+source('/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R')
 suppressPackageStartupMessages({
-  library(data.table)
-  library(ggplot2)
   library(grid)
   library(gridExtra)
 })
 
 # -------------------------- EDITABLE SETTINGS -------------------------------
-ROOT <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW'
-DTU_DIR <- file.path(ROOT, 'results/DTU_satuRn_pairwise_prop01_gene5_samples10')
-INPUT_DIR <- file.path(DTU_DIR, 'GENCODE_annotated')
-OUT_DIR <- file.path(DTU_DIR, 'DTU_Figures_GENCODE', '07_poster_DTU_heatmap_UpSet')
+INPUT_DIR <- file.path(DTU_DIR, 'GENCODE_annotated')   # from 05c
+OUT_DIR <- file.path(DTU_DIR, 'DTU_Figures_GENCODE', 'DTU_heatmap_UpSet')
 FDR <- 0.05
-WIDTH_IN <- 8.5
-HEIGHT_IN <- 5.5
-BASE_SIZE <- 20
-DPI <- 300
-UP_COLOR <- '#E41A1C'
-DOWN_COLOR <- '#377EB8'
+WIDTH_IN <- 3.4
+HEIGHT_IN <- 2.6
+BASE_SIZE <- font_size
+UP_COLOR <- up_color
+DOWN_COLOR <- down_color
 MAX_INTERSECTIONS <- 12L
 # ---------------------------------------------------------------------------
-comparisons <- c('AD_vs_CONTROL','LBD_S_vs_CONTROL',
-                 'LBD_AS_vs_CONTROL','LBD_ATS_vs_CONTROL')
-labels <- c('AD(AT)','LBD(S)','LBD(AS)','LBD(ATS)')
-names(labels) <- comparisons
-stopifnot(dir.exists(INPUT_DIR))
+comparisons <- DISEASE_VS_CONTROL
+# Disease group of each comparison, e.g. AD_vs_CONTROL -> 'AD(AT)'
+labels <- setNames(unname(group_labels[vapply(DISEASE_COMPARISONS[comparisons],`[`,'',1)]),comparisons)
+if (!dir.exists(INPUT_DIR)) stop('Missing ',INPUT_DIR,'; run 05_annotation/05c_DTU_satuRn_GENCODE_annotation.R first')
 dir.create(OUT_DIR, recursive=TRUE, showWarnings=FALSE)
-log_file <- file.path(OUT_DIR,'07_poster_DTU_log.txt')
+log_file <- file.path(OUT_DIR,'DTU_heatmap_UpSet_log.txt')
 log_msg <- function(...) {
   msg <- paste0(format(Sys.time(),'%Y-%m-%d %H:%M:%S'),' | ',paste0(...,collapse=''))
   message(msg)
   cat(msg,'\n',file=log_file,append=TRUE)
 }
-save_figure <- function(plot, stem) {
-  ggplot2::ggsave(file.path(OUT_DIR,paste0(stem,'.pdf')),
-                  plot=plot,width=WIDTH_IN,height=HEIGHT_IN,
-                  units='in',limitsize=FALSE,bg='white')
-  ggplot2::ggsave(file.path(OUT_DIR,paste0(stem,'.png')),
-                  plot=plot,width=WIDTH_IN,height=HEIGHT_IN,
-                  units='in',dpi=DPI,limitsize=FALSE,bg='white')
-}
+save_figure <- function(plot, stem, width=WIDTH_IN, height=HEIGHT_IN)
+  save_plot(plot, stem, width=width, height=height, out_dir=OUT_DIR)
 sets <- list(Up=setNames(vector('list',length(comparisons)),comparisons),
              Down=setNames(vector('list',length(comparisons)),comparisons))
 count_rows <- list()
@@ -102,12 +93,12 @@ counts[, direction:=factor(direction,levels=c('Down','Up'))]
 # IMPORTANT: do not inherit alpha=n_DTU for text, or text appears gray.
 counts[, label_color := ifelse(n_DTU > 1500, 'white', 'black')]
 heat <- ggplot(counts, aes(x=direction,y=disease,fill=direction,alpha=n_DTU)) +
-  geom_tile(color='white',linewidth=1.5) +
+  geom_tile(color='white',linewidth=0.6) +
   geom_text(data=counts,
             mapping=aes(x=direction,y=disease,label=scales::comma(n_DTU),
                         color=label_color),
             inherit.aes=FALSE,
-            size=BASE_SIZE/ggplot2::.pt,fontface='bold',show.legend=FALSE) +
+            size=BASE_SIZE/ggplot2::.pt,show.legend=FALSE) +
   scale_fill_manual(values=c('Down'=DOWN_COLOR,'Up'=UP_COLOR),name='Direction',
                     breaks=c('Down','Up')) +
   scale_alpha_continuous(range=c(0.35,1),name='DTU count',
@@ -116,16 +107,13 @@ heat <- ggplot(counts, aes(x=direction,y=disease,fill=direction,alpha=n_DTU)) +
   scale_color_identity(guide='none') +
   scale_y_discrete(limits=rev(unname(labels)),expand=c(0,0)) +
   scale_x_discrete(expand=c(0,0)) +
-  labs(x=NULL,y=NULL,title='Differential transcript usage',
-       subtitle='Disease versus Control | satuRn BH FDR < 0.05') +
-  theme_minimal(base_size=BASE_SIZE) +
+  # Disease versus Control, satuRn BH FDR < 0.05
+  labs(x=NULL,y=NULL,title='DTU vs Control') +
+  theme_cwow() +
   theme(panel.grid=element_blank(),
-        axis.text=element_text(size=BASE_SIZE,color='black'),
-        plot.title=element_text(size=BASE_SIZE,face='bold'),
-        plot.subtitle=element_text(size=BASE_SIZE*0.75),
-        legend.position='none',
-        plot.margin=margin(10,12,10,12))
-save_figure(heat,'01_disease_vs_control_DTU_up_down_heatmap')
+        axis.text=element_text(color='black'),
+        legend.position='none')
+save_figure(heat,'01_disease_vs_control_DTU_up_down_heatmap',width=2.2,height=1.9)
 
 # ---------------------- FIGURES 2-4: UpSet plots -----------------------------
 # Directional membership: 0 = not significant; + = significant Up;
@@ -147,8 +135,8 @@ save_upset <- function(intersections, matrix_dt, stem, title, subtitle,
                        bar_color, directional=FALSE) {
   if (!nrow(intersections)) {
     log_msg('No intersections to plot for ',stem)
-    empty_plot <- ggplot() + annotate('text',x=0,y=0,label='No significant DTU transcript intersections',size=6) + theme_void() + labs(title=title)
-    save_figure(empty_plot,stem)
+    empty_plot <- ggplot() + annotate('text',x=0,y=0,label='No significant DTU transcript intersections',size=BASE_SIZE/.pt) + theme_void() + labs(title=title)
+    save_figure(empty_plot,stem,height=1.5)
     return(invisible(NULL))
   }
   n_all <- nrow(intersections)
@@ -167,7 +155,7 @@ save_upset <- function(intersections, matrix_dt, stem, title, subtitle,
   pbar <- ggplot(plot_dt,aes(x=x,y=n_DTU)) +
     geom_col(fill=bar_color,width=0.65) +
     geom_text(aes(label=scales::comma(n_DTU)),vjust=-0.25,
-              size=BASE_SIZE/ggplot2::.pt) +
+              size=(BASE_SIZE-1)/ggplot2::.pt) +
     xscale +
     # Lower expansion gives the zero tick room above the UpSet matrix;
     # without it the '0' gets cut by the panel boundary.
@@ -175,30 +163,27 @@ save_upset <- function(intersections, matrix_dt, stem, title, subtitle,
                        expand=expansion(mult=c(0.10,0.24)),
                        breaks=function(lims) unique(c(0,pretty(c(0,lims[2]),n=4))),
                        labels=scales::comma) +
-    labs(x=NULL,y='Shared DTUs',title=title,subtitle=subtitle) +
-    theme_minimal(base_size=BASE_SIZE) +
-    theme(panel.grid.major.x=element_blank(),
+    labs(x=NULL,y='Shared DTUs',title=title) +
+    theme_cwow() +
+    theme(panel.grid.major.x=element_blank(),panel.grid.minor=element_blank(),
+          panel.border=element_blank(),axis.line.y=element_line(linewidth=0.25),
           axis.text.x=element_blank(),axis.ticks.x=element_blank(),
-          plot.title=element_text(face='bold',size=BASE_SIZE),
-          plot.subtitle=element_text(size=BASE_SIZE*0.65),
-          axis.title.y=element_text(size=BASE_SIZE*0.72),
-          axis.text.y=element_text(size=BASE_SIZE*0.67),
-          plot.margin=margin(12,20,10,20))
+          plot.margin=margin(3,4,1,4))
   pmatrix <- ggplot(mat,aes(x=x,y=y)) +
     geom_segment(data=connectors,
                  aes(x=x,xend=x,y=ymin,yend=ymax),inherit.aes=FALSE,
-                 color='#555555',linewidth=1.0) +
-    geom_point(aes(color=state_color),size=4.1) +
+                 color='#555555',linewidth=0.4) +
+    geom_point(aes(color=state_color),size=1.6) +
     scale_color_identity(guide='none') +
     xscale +
     scale_y_continuous(breaks=seq_along(labels),labels=rev(unname(labels)),
                        limits=c(0.5,length(labels)+0.5),expand=c(0,0)) +
     labs(x=NULL,y=NULL) +
-    theme_minimal(base_size=BASE_SIZE) +
-    theme(panel.grid=element_blank(),axis.text.x=element_blank(),
-          axis.ticks.x=element_blank(),
-          axis.text.y=element_text(size=BASE_SIZE*0.83,color='black'),
-          plot.margin=margin(0,20,12,20))
+    theme_cwow() +
+    theme(panel.grid=element_blank(),panel.border=element_blank(),
+          axis.text.x=element_blank(),axis.ticks=element_blank(),
+          axis.text.y=element_text(color='black'),
+          plot.margin=margin(0,4,3,4))
 
   # gtable::unit.pmax aligns the plotting panels, including the first bar,
   # despite different y-axis text/label widths.
@@ -245,7 +230,7 @@ make_direction_upset <- function(direction) {
   save_upset(intersections,mat,
              paste0(if(direction=='Up') '02' else '03',
                     '_disease_vs_control_UpSet_',tolower(direction)),
-             paste0(if(direction=='Up') 'Increased' else 'Decreased','-usage DTU transcripts'),
+             paste0(if(direction=='Up') 'Increased' else 'Decreased',' usage DTU vs Control'),
              'Disease vs Control | exact transcript intersections',
              if(direction=='Up') UP_COLOR else DOWN_COLOR)
 }
@@ -263,8 +248,8 @@ make_mixed_direction_upset <- function() {
          'UpSet_opposite_direction_transcript_membership.tsv.gz'),sep='\t')
   if (!nrow(mixed)) {
     log_msg('No transcripts with opposite significant directions across diseases')
-    empty_plot <- ggplot() + annotate('text',x=0,y=0,label='No transcripts with opposite significant usage directions',size=5) + theme_void() + labs(title='Opposite-direction DTUs across diseases')
-    save_figure(empty_plot,'04_disease_vs_control_UpSet_opposite_directions')
+    empty_plot <- ggplot() + annotate('text',x=0,y=0,label='No transcripts with opposite significant usage directions',size=BASE_SIZE/.pt) + theme_void() + labs(title='Opposite-direction DTU')
+    save_figure(empty_plot,'04_disease_vs_control_UpSet_opposite_directions',height=1.5)
     return(invisible(NULL))
   }
   intersections <- mixed[,.(n_DTU=.N),by=pattern]
@@ -284,7 +269,7 @@ make_mixed_direction_upset <- function() {
   }))
   save_upset(intersections,mat,
              '04_disease_vs_control_UpSet_opposite_directions',
-             'Opposite-direction DTUs across diseases',
+             'Opposite-direction DTU',
              'Red = Up; blue = Down; gray = not significant | exact intersections',
              '#666666',directional=TRUE)
   log_msg('Opposite-direction transcripts=',nrow(mixed),

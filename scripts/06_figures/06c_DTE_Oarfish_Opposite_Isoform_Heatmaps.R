@@ -1,17 +1,16 @@
 # ============================================================================
-# 06d | Opposite-direction significant isoforms within the same gene
+# 06c | Opposite-direction significant isoforms within the same gene
 # Run directly in Posit Workbench. No DESeq2 fitting is performed.
+# Input: newest finished 04a DTE snapshot (or SNAPSHOT_NAME) + its 05b annotation.
+# Output: <DTE snapshot>/DTE_Figures/opposite_isoforms/. Paths/style: cwow_plot_functions.R.
 # ============================================================================
-suppressPackageStartupMessages({
-  library(data.table)
-  library(ggplot2)
-})
+source('/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R')
 
 # --------------------------- EDITABLE SETTINGS ------------------------------
-ROOT <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW'
-SNAPSHOT <- file.path(ROOT, 'results/DTE_Oarfish_IsoMatchMerge/snapshot_20261012_194009')
-ANNOTATED <- file.path(ROOT, 'results/DTE_Oarfish_IsoMatchMerge/DTE_with_gene_names')
-OUT <- file.path(ROOT, 'results/DTE_Oarfish_IsoMatchMerge/DTE_Figures/opposite_isoforms')
+SNAPSHOT_NAME <- NULL   # NULL = newest finished 04a snapshot; or 'snapshot_<time>'
+SNAPSHOT <- dte_snapshot(SNAPSHOT_NAME)
+ANNOTATED <- file.path(SNAPSHOT, 'DTE_with_gene_names')   # from 05b
+OUT <- file.path(SNAPSHOT, 'DTE_Figures', 'opposite_isoforms')
 FDR <- 0.05
 MIN_ABS_LOG2FC <- 0          # 0 means any nonzero fold change
 MAX_GENES_PER_FIGURE <- 35L # choose genes with strongest opposite-direction evidence
@@ -20,9 +19,8 @@ INCLUDE_TDP43 <- FALSE
 MAKE_ALL_COMPARISONS_HEATMAP <- TRUE
 MAKE_SAMPLE_MEAN_HEATMAPS <- TRUE  # group-mean normalized expression from fitted DDS
 DDS_FILE <- file.path(SNAPSHOT, 'fitted_disease_dds.rds')
-DPI <- 300
-DOWN_COLOR <- '#377EB8'
-UP_COLOR <- '#E41A1C'
+DOWN_COLOR <- down_color
+UP_COLOR <- up_color
 # ---------------------------------------------------------------------------
 
 dir.create(OUT, recursive=TRUE, showWarnings=FALSE)
@@ -33,27 +31,16 @@ log_msg <- function(...) {
   cat(msg, '\n', file=LOG, append=TRUE)
 }
 
-COMPARISONS <- list(
-  AD_vs_CONTROL=c('AD','CONTROL'),
-  LBD_S_vs_CONTROL=c('LBD_S','CONTROL'),
-  LBD_AS_vs_CONTROL=c('LBD_AS','CONTROL'),
-  LBD_ATS_vs_CONTROL=c('LBD_ATS','CONTROL'),
-  LBD_S_vs_AD=c('LBD_S','AD'),
-  LBD_AS_vs_AD=c('LBD_AS','AD'),
-  LBD_ATS_vs_AD=c('LBD_ATS','AD'),
-  LBD_AS_vs_LBD_S=c('LBD_AS','LBD_S'),
-  LBD_ATS_vs_LBD_S=c('LBD_ATS','LBD_S'),
-  LBD_ATS_vs_LBD_AS=c('LBD_ATS','LBD_AS')
-)
-LABELS <- c(CONTROL='Control', AD='AD(AT)', LBD_S='LBD(S)',
-            LBD_AS='LBD(AS)', LBD_ATS='LBD(ATS)')
-if (INCLUDE_TDP43) COMPARISONS[['TDP43_positive_vs_negative']] <- c('Positive','Negative')
+COMPARISONS <- DISEASE_COMPARISONS   # cwow_plot_functions.R
+LABELS <- group_labels
+if (INCLUDE_TDP43 && dir.exists(file.path(SNAPSHOT,TDP43_COMPARISON)))
+  COMPARISONS[[TDP43_COMPARISON]] <- c('Positive','Negative')
 
-save_plot <- function(p, stem, width, height) {
-  ggsave(paste0(stem,'.pdf'), p, width=width, height=height, limitsize=FALSE)
-  ggsave(paste0(stem,'.png'), p, width=width, height=height,
-         dpi=DPI, bg='white', limitsize=FALSE)
-}
+# PDF via the shared saver: stem = <dir>/<name>
+save_fig <- function(p, stem, width, height)
+  save_plot(p, basename(stem), width=width, height=height, out_dir=dirname(stem))
+theme_heat <- function() theme_cwow(legend_position='right') + theme(panel.grid=element_blank())
+row_height <- function(n, pad=0.9) 0.12*n + pad
 
 display_group <- function(x) ifelse(x %in% names(LABELS), unname(LABELS[x]), x)
 
@@ -123,19 +110,15 @@ plot_effect <- function(z,nm) {
   group_text <- paste(display_group(COMPARISONS[[nm]]),collapse=' vs ')
   max_fc <- max(1,abs(z$log2FoldChange))
   p <- ggplot(z,aes(x='log2FC',y=row_label,fill=log2FoldChange))+
-    geom_tile(color='white',linewidth=0.4,width=0.85,height=0.95)+
-    geom_text(aes(label=sprintf('%+.2f',log2FoldChange)),size=2.5)+
+    geom_tile(color='white',linewidth=0.3,width=0.85,height=0.95)+
+    geom_text(aes(label=sprintf('%+.2f',log2FoldChange)),size=(font_size-2)/.pt)+
     scale_fill_gradient2(low=DOWN_COLOR,mid='white',high=UP_COLOR,
                          midpoint=0,limits=c(-max_fc,max_fc),name='log2FC')+
-    labs(title=paste0('Oppositely regulated isoforms: ',group_text),
-         subtitle=paste0('Both directions significant (FDR < ',FDR,
-                         '); positive log2FC = higher in first group'),x=NULL,y=NULL)+
-    theme_minimal(base_size=11)+
-    theme(panel.grid=element_blank(),axis.text.y=element_text(size=7.5),
-          plot.title=element_text(face='plain',size=13),
-          plot.subtitle=element_text(size=9),axis.title=element_text(face='plain'))
-  save_plot(p,file.path(OUT,nm,'opposite_isoforms_log2FC'),
-            11,max(5,0.28*nrow(z)+2.3))
+    # Both directions FDR-significant; positive log2FC = higher in first group
+    labs(title=paste0('Opposite isoforms: ',group_text),x=NULL,y=NULL)+
+    theme_heat()
+  save_fig(p,file.path(OUT,nm,'opposite_isoforms_log2FC'),
+           3.8,row_height(nrow(z)))
 }
 
 all_hits <- list()
@@ -187,7 +170,8 @@ if (MAKE_ALL_COMPARISONS_HEATMAP && nrow(all_dt)) {
   sub[,row_label:=paste0(gene_label,' | ',transcript_id)]
   # One transcript can be eligible in multiple comparisons.
   sub <- unique(sub,by=c('comparison','transcript_id'))
-  sub[,comparison:=factor(comparison,levels=names(COMPARISONS))]
+  sub[,comparison:=factor(comparison_label(as.character(comparison)),
+                          levels=comparison_label(names(COMPARISONS)))]
   gene_order <- unique(sub[,.(gencode_gene_id,best=gene_rank_fdr)])[
     ,.(best=min(best)),by=gencode_gene_id][order(best,gencode_gene_id),gencode_gene_id]
   sub[,gene_order:=match(gencode_gene_id,gene_order)]
@@ -200,14 +184,11 @@ if (MAKE_ALL_COMPARISONS_HEATMAP && nrow(all_dt)) {
     scale_fill_gradient2(low=DOWN_COLOR,mid='white',high=UP_COLOR,
                          midpoint=0,limits=c(-mx,mx),na.value='grey92',name='log2FC')+
     scale_x_discrete(drop=FALSE)+
-    labs(title='Significant opposite-direction isoforms across comparisons',
-         subtitle='Only significant isoforms from genes with both up- and downregulated transcripts in each comparison',
-         x=NULL,y=NULL)+
-    theme_minimal(base_size=10)+theme(panel.grid=element_blank(),
-      axis.text.x=element_text(angle=45,hjust=1,size=8),
-      axis.text.y=element_text(size=6.5),plot.title=element_text(face='plain'))
-  save_plot(p,file.path(OUT,'opposite_isoforms_across_comparisons_log2FC'),
-            13,max(6,0.23*length(rows)+2.8))
+    labs(title='Opposite isoforms across comparisons',x=NULL,y=NULL)+
+    theme_heat()+theme_rotate_x(45)+
+    theme(axis.text.y=element_text(size=font_size-2))
+  save_fig(p,file.path(OUT,'opposite_isoforms_across_comparisons_log2FC'),
+           5,0.1*length(rows)+1.4)
   fwrite(sub,file.path(OUT,'cross_comparison_plotted_transcripts.tsv'),sep='\t')
 }
 
@@ -271,16 +252,15 @@ if (MAKE_SAMPLE_MEAN_HEATMAPS) {
         p <- ggplot(long,aes(x=group,y=row_label,fill=centered_expression))+
           geom_tile(color='white',linewidth=0.3)+
           scale_fill_gradient2(low=DOWN_COLOR,mid='white',high=UP_COLOR,
-                               midpoint=0,name='Centered log2\nnormalized counts')+
+                               midpoint=0,name='Centered\nlog2 counts')+
           scale_x_discrete(labels=function(x) display_group(x))+
+          # Mean log2(normalized counts + 1), centered per transcript across the two groups
           labs(title=paste0('Opposite isoform expression: ',
                             paste(display_group(pair),collapse=' vs ')),
-               subtitle='Mean log2(normalized counts + 1), centered per transcript across the two groups',
                x=NULL,y=NULL)+
-          theme_minimal(base_size=11)+theme(panel.grid=element_blank(),
-               axis.text.y=element_text(size=7.5),plot.title=element_text(face='plain'))
-        save_plot(p,file.path(OUT,nm,'opposite_isoforms_group_mean_expression'),
-                  11,max(5,0.28*nrow(z)+2.3))
+          theme_heat()
+        save_fig(p,file.path(OUT,nm,'opposite_isoforms_group_mean_expression'),
+                 3.8,row_height(nrow(z)))
         fwrite(data.table(transcript_id=rownames(means),
                           group1=pair[1],mean_log2_group1=means[,1],
                           group2=pair[2],mean_log2_group2=means[,2]),
@@ -304,7 +284,7 @@ writeLines(c(
   'Positive log2FC means higher in the FIRST comparison group.',
   'Cross-comparison blank cells mean the transcript was not eligible in that comparison.',
   'Opposite DTE directions are NOT formal evidence of differential transcript usage.',
-  'Formal DTU should be tested independently (e.g., DRIMSeq).'
+  'Formal DTU is tested separately with satuRn (04b).'
 ),file.path(OUT,'README_interpretation.txt'))
 log_msg('COMPLETE: ',OUT)
 print(summary_dt)

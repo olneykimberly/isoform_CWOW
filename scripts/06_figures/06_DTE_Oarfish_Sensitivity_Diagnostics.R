@@ -6,15 +6,14 @@
 # Tests: sparse expression, coefficient boundaries, Cook's handling,
 # independent filtering, and optional ashr log2FC shrinkage.
 # NOTE: shrunken LFCs are for effect-size interpretation, not replacement FDR.
+# Input: newest finished 04a DTE snapshot (or SNAPSHOT_NAME below).
+# Output: <DTE snapshot>/DTE_sensitivity_diagnostics/. Paths/style: cwow_plot_functions.R.
 # ============================================================================
-suppressPackageStartupMessages({
-  library(data.table)
-  library(DESeq2)
-  library(ggplot2)
-})
-ROOT <- "/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW"
-SNAPSHOT <- file.path(ROOT,"results/DTE_Oarfish_IsoMatchMerge/snapshot_20261012_194009")
-OUT <- file.path(dirname(SNAPSHOT),"DTE_sensitivity_diagnostics_20261012_194009")
+source("/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R")
+suppressPackageStartupMessages(library(DESeq2))
+SNAPSHOT_NAME <- NULL   # NULL = newest finished 04a snapshot; or "snapshot_<time>"
+SNAPSHOT <- dte_snapshot(SNAPSHOT_NAME, c(DTE_COMPLETE_FILES,"fitted_disease_dds.rds"))
+OUT <- file.path(SNAPSHOT,"DTE_sensitivity_diagnostics")
 FDR <- 0.05
 EXTREME_LFC <- 10
 SPARSE_ZERO_FRACTION <- 0.90
@@ -30,28 +29,15 @@ log_msg <- function(...) {
 }
 if (RUN_SHRINKAGE && !requireNamespace("ashr",quietly=TRUE))
   stop("Install 'ashr' or set RUN_SHRINKAGE <- FALSE")
-if (!file.exists(file.path(SNAPSHOT,"fitted_disease_dds.rds")))
-  stop("Missing fitted disease checkpoint")
-if (!file.exists(file.path(SNAPSHOT,"fitted_TDP43_dds.rds")))
-  stop("Missing fitted TDP-43 checkpoint")
-comparisons <- list(
-  AD_vs_CONTROL=c("AD","CONTROL"),
-  LBD_S_vs_CONTROL=c("LBD_S","CONTROL"),
-  LBD_AS_vs_CONTROL=c("LBD_AS","CONTROL"),
-  LBD_ATS_vs_CONTROL=c("LBD_ATS","CONTROL"),
-  LBD_S_vs_AD=c("LBD_S","AD"),
-  LBD_AS_vs_AD=c("LBD_AS","AD"),
-  LBD_ATS_vs_AD=c("LBD_ATS","AD"),
-  LBD_AS_vs_LBD_S=c("LBD_AS","LBD_S"),
-  LBD_ATS_vs_LBD_S=c("LBD_ATS","LBD_S"),
-  LBD_ATS_vs_LBD_AS=c("LBD_ATS","LBD_AS")
-)
+HAS_TDP43 <- file.exists(file.path(SNAPSHOT,"fitted_TDP43_dds.rds"))
+if (!HAS_TDP43) log_msg("No fitted TDP-43 checkpoint (04a RUN_TDP43 off or skipped); TDP-43 diagnostics skipped")
+comparisons <- DISEASE_COMPARISONS   # cwow_plot_functions.R
 if (!RUN_ALL_COMPARISONS) comparisons <- comparisons["AD_vs_CONTROL"]
-comparisons[["TDP43_positive_vs_negative"]] <- c("Positive","Negative")
+if (HAS_TDP43) comparisons[[TDP43_COMPARISON]] <- c("Positive","Negative")
 
 # Contrast construction exactly matches the original 04 DTE script.
 make_contrast <- function(dds,nm,pair) {
-  if (nm=="TDP43_positive_vs_negative")
+  if (nm==TDP43_COMPARISON)
     return(list(contrast=c("TDP43_status","Positive","Negative"),type="TDP43"))
   co <- resultsNames(dds)
   a <- paste0("group",pair[1]); b <- paste0("group",pair[2])
@@ -117,7 +103,7 @@ run_one <- function(dds,nm,pair) {
   selected_ids <- intersect(selected_ids,rownames(dds))
   if (length(selected_ids)) {
     count_mat <- counts(dds[selected_ids,,drop=FALSE],normalized=TRUE)
-    grp <- if (nm=="TDP43_positive_vs_negative")
+    grp <- if (nm==TDP43_COMPARISON)
       as.character(dds$TDP43_status) else as.character(dds$group)
     if (!all(pair %in% grp)) stop("Group/status missing from fitted DDS: ",nm)
     ca <- count_mat[,grp==pair[1],drop=FALSE]
@@ -202,17 +188,13 @@ run_one <- function(dds,nm,pair) {
     plot_dt <- x[is.finite(log2FoldChange)&is.finite(log2FC_shrunken)]
     if (nrow(plot_dt)) {
       p <- ggplot(plot_dt,aes(log2FoldChange,log2FC_shrunken))+
-        geom_point(alpha=.15,size=.45)+
-        geom_abline(slope=1,intercept=0,linetype="dashed",color="red")+
+        geom_point(alpha=.15,size=.3,stroke=0)+
+        geom_abline(slope=1,intercept=0,linetype="dashed",color=up_color,linewidth=line_width)+
         coord_cartesian(xlim=c(-30,30),ylim=c(-30,30))+
-        labs(title=paste(nm,"| original vs shrunken log2FC"),
-             subtitle="Dashed line: unchanged effect; view limited to ±30",
+        labs(title=paste(comparison_label(nm),"| original vs shrunken"),
              x="Original log2FC",y="ashr shrunken log2FC")+
-        theme_classic(base_size=11)
-      ggsave(file.path(dest,"original_vs_shrunken_log2FC.pdf"),
-             p,width=7,height=6)
-      ggsave(file.path(dest,"original_vs_shrunken_log2FC.png"),
-             p,width=7,height=6,dpi=300,bg="white")
+        theme_cwow()
+      save_plot(p,"original_vs_shrunken_log2FC",width=2.6,height=2.6,out_dir=dest)
     }
   }
   log_msg("END ",nm," | original significant=",sumrow$n_significant_original,
@@ -232,14 +214,14 @@ writeLines(c(
   "ashr LFC shrinkage is optional and intended for interpretation and ranking.",
   "FDR counts in the summary use Wald p-values, not shrunken LFC estimates.",
   "Extreme normalized counts are extracted only for selected transcripts.",
-  "No results are written to the source snapshot."
+  "Original DTE results and fitted checkpoints are not modified; outputs are in DTE_sensitivity_diagnostics/."
 ),file.path(OUT,"README.txt"))
 all_summaries <- list()
 # Load one checkpoint at a time to limit RAM.
-for (kind in c("disease","TDP43")) {
+for (kind in c("disease",if (HAS_TDP43) "TDP43")) {
   nmset <- names(comparisons)
-  if (kind=="disease") nmset <- setdiff(nmset,"TDP43_positive_vs_negative")
-  else nmset <- "TDP43_positive_vs_negative"
+  if (kind=="disease") nmset <- setdiff(nmset,TDP43_COMPARISON)
+  else nmset <- TDP43_COMPARISON
   if (!length(nmset)) next
   file <- file.path(SNAPSHOT,if(kind=="disease") "fitted_disease_dds.rds" else "fitted_TDP43_dds.rds")
   log_msg("Loading ",file)

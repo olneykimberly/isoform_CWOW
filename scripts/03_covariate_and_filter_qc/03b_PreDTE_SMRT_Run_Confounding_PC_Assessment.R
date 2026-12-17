@@ -1,36 +1,28 @@
 # =============================================================================
 # CWOW | SMRT sequencing-run confounding and expression-PC associations
-# Position: after 03_PreDTE_covariate_assessment_RIN_JOIN_FIXED.R;
+# Position: after 03a_PreDTE_covariate_assessment.R;
 #           BEFORE selecting covariates for pairwise DESeq2 DTE.
 # Directly source in Posit Workbench. Read-only inputs; no DTE rerun.
-# INPUTS: augmented n274 metadata, sample PCA scores, SMRT sample membership.
-# OUTPUTS: TSV diagnostics, PDF/PNG figures, interpretation checklist.
+# INPUTS: 03a outputs for the with_sr (n = 276) cohort: augmented DTE metadata,
+#         sample PCA scores, SMRT sample membership.
+# OUTPUTS: TSV diagnostics, small PDF figures (cwow_plot_functions.R style),
+#          interpretation checklist.
 # IMPORTANT: 2 RGIDs per biological donor are NOT independent samples.
 #           'run_pair' is a sample-level composite technical descriptor;
 #           it is NOT proof of an independent sequencing batch effect.
 # =============================================================================
-suppressPackageStartupMessages({
-  library(data.table)
-  library(ggplot2)
-})
-ROOT <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW'
-QC_DIR <- file.path(ROOT,'results/QC_technical_RIN_normalization_CCA')
-METADATA <- file.path(QC_DIR,'CWOW_n274_DTE_metadata_RIN_SMRTcell_RGID_augmented.tsv')
+# Shared paths, cohort (EXPECTED_SAMPLE_IDS), colors, theme_cwow() and save_plot()
+source('/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R')
+QC_DIR <- file.path(RESULTS_DIR,paste0('QC_technical_RIN_normalization_CCA_',RUN_TAG))
+METADATA <- file.path(QC_DIR,paste0('CWOW_n',EXPECTED_SAMPLES,'_DTE_metadata_RIN_SMRTcell_RGID_augmented.tsv'))
 PCA_FILE <- file.path(QC_DIR,'sample_PCA_scores_and_metadata.tsv')
 MEMBERSHIP_FILE <- file.path(QC_DIR,'SMRTcell_sample_membership.tsv')
 OUT <- file.path(QC_DIR,'SMRT_run_confounding_PC_assessment')
 N_PCS <- 10L
 MIN_SAMPLES_PER_RUN_PAIR <- 3L # reporting flag; do not discard small batches
-GROUP_COLORS <- c('Control'='#377EB8','AD(AT)'='#E41A1C','LBD(S)'='#6A3D9A',
-                  'LBD(AS)'='#9E9AC8','LBD(ATS)'='#636363')
-for(f in c(METADATA,PCA_FILE,MEMBERSHIP_FILE)) if(!file.exists(f)) stop('Missing input: ',f)
+for(f in c(METADATA,PCA_FILE,MEMBERSHIP_FILE)) if(!file.exists(f)) stop('Missing input (run 03a first): ',f)
 dir.create(OUT,recursive=TRUE,showWarnings=FALSE)
 write_tab <- function(x,name) fwrite(as.data.table(x),file.path(OUT,name),sep='\t',na='NA')
-save_plot <- function(p,name,w=10,h=7) {
-  ggsave(file.path(OUT,paste0(name,'.png')),p,width=w,height=h,dpi=300,bg='white',limitsize=FALSE)
-  ggsave(file.path(OUT,paste0(name,'.pdf')),p,width=w,height=h,bg='white',limitsize=FALSE)
-  message('Saved ',name)
-}
 fmt <- function(x) ifelse(is.na(x),'NA',formatC(x,format='fg',digits=3))
 message('Loading existing sample-level QC metadata and expression PCs...')
 md <- fread(METADATA,check.names=FALSE)
@@ -45,9 +37,10 @@ pcs <- paste0('PC',seq_len(N_PCS))
 if(!all(pcs %in% names(pc))) stop('PCA scores missing: ',paste(setdiff(pcs,names(pc)),collapse=', '))
 # Use authoritative augmented metadata fields, not similarly named PCA-file fields.
 score <- merge(md,pc[,c('sample_id',pcs),with=FALSE],by='sample_id',all.x=TRUE,sort=FALSE)
-if(anyNA(score$PC1)) stop('PCA scores absent for some samples; rerun the QC PCA on matching n274 samples')
-score[,group:=factor(as.character(group),levels=c('CONTROL','AD','LBD_S','LBD_AS','LBD_ATS'),
-                     labels=names(GROUP_COLORS))]
+if(anyNA(score$PC1)) stop('PCA scores absent for some samples; rerun 03a on the matching samples')
+if(!setequal(score$sample_id,EXPECTED_SAMPLE_IDS)) stop('03a metadata samples (n = ',nrow(score),
+  ') differ from the ',EXPECTED_SAMPLES,'-sample merge manifest; rerun 03a')
+score[,group:=as_group_factor(group)]
 score[,sex:=factor(as.character(sex))]
 score[,Age:=suppressWarnings(as.numeric(Age))]
 score[,RIN:=suppressWarnings(as.numeric(RIN))]
@@ -61,6 +54,11 @@ score[,run_pair:=vapply(as.character(all_pacbio_runs),clean_pair,character(1))]
 score[,smrt_pair:=vapply(as.character(all_smrt_labels),clean_pair,character(1))]
 score[,run_pair:=factor(run_pair)]
 score[,smrt_pair:=factor(smrt_pair)]
+# Full run-pair IDs are too long for axis labels; plots show short codes (RP01...)
+run_key <- data.table(run_pair=levels(score$run_pair))[,run_pair_code:=sprintf('RP%02d',.I)]
+run_key <- merge(run_key,score[,.(n_samples=.N),by=run_pair],by='run_pair',sort=FALSE)
+write_tab(run_key,'00_run_pair_code_key.tsv')
+run_code_labels <- setNames(run_key$run_pair_code,run_key$run_pair)
 write_tab(score[,c('sample_id','NPID','NPID_group','group','sex','Age','Age_centered','RIN',
                     'rgid_1','rgid_2','all_smrt_labels','all_pacbio_runs','run_pair',pcs),with=FALSE],
           '01_sample_run_pair_and_PCA.tsv')
@@ -93,18 +91,21 @@ write_tab(data.table(test='Group vs run_pair; Monte Carlo chi-square',n=sum(ct),
           '06_group_run_pair_confounding_test.tsv')
 write_tab(as.data.table(as.table(ct)),'07_group_run_pair_contingency_long.tsv')
 plot_counts <- as.data.table(as.table(ct));setnames(plot_counts,c('group','run_pair','N'))
-p <- ggplot(plot_counts,aes(x=run_pair,y=group,fill=N))+geom_tile(color='white')+
-  geom_text(aes(label=ifelse(N>0,N,'')),size=3)+
-  scale_fill_gradient(low='white',high='#377EB8')+theme_minimal(base_size=11)+
-  theme(axis.text.x=element_text(angle=60,hjust=1),panel.grid=element_blank())+
-  labs(title='Sequencing run-pair representation across neuropathology groups',
-       subtitle='One observation per donor; two RGIDs retained in metadata',x='Run pair',y=NULL)
-save_plot(p,'Figure_01_group_by_run_pair_heatmap',13,6)
-p <- ggplot(score,aes(run_pair,fill=group))+geom_bar(position='fill')+
-  scale_fill_manual(values=GROUP_COLORS,drop=FALSE)+scale_y_continuous(labels=function(x)paste0(round(x*100),'%'))+
-  theme_classic(base_size=11)+theme(axis.text.x=element_text(angle=60,hjust=1))+
-  labs(title='Disease-group composition within sequencing run pairs',x='Run pair',y='Percentage of donors',fill='Group')
-save_plot(p,'Figure_02_group_composition_by_run_pair',13,6)
+# One observation per donor; two RGIDs retained in metadata
+plot_counts[,group:=factor(group,levels=rev(levels(score$group)))]
+p <- ggplot(plot_counts,aes(x=run_pair,y=group,fill=N))+geom_tile(color='white',linewidth=.3)+
+  geom_text(aes(label=ifelse(N>0,N,'')),size=(font_size-2)/.pt)+
+  scale_fill_gradient(low='white',high=group_colors[['CONTROL']])+
+  scale_x_discrete(labels=run_code_labels)+
+  theme_cwow(legend_position='right')+theme_rotate_x(90)+theme(panel.grid=element_blank())+
+  labs(title='Donors per group and sequencing run pair',x='Run pair (see 00_run_pair_code_key.tsv)',y=NULL)
+save_plot(p,'Figure_01_group_by_run_pair_heatmap',width=7.2,height=2.3)
+p <- ggplot(score,aes(run_pair,fill=group))+geom_bar(position='fill',width=.8)+
+  scale_fill_group(name=NULL)+scale_y_continuous(labels=percent_format(),expand=expansion(mult=c(0,.01)))+
+  scale_x_discrete(labels=run_code_labels)+
+  theme_cwow(legend_position='right')+theme_rotate_x(90)+
+  labs(title='Group composition within run pairs',x='Run pair (see 00_run_pair_code_key.tsv)',y='Donors (%)')
+save_plot(p,'Figure_02_group_composition_by_run_pair',width=7.2,height=2.3)
 # Model estimability and confounding: compare covariate models on the SAME complete cases.
 cc <- score[complete.cases(score[,.(group,sex,Age_centered,RIN,run_pair)])]
 if(nrow(cc)<30) stop('Too few complete cases for age/sex/RIN/run-pair models')
@@ -157,21 +158,25 @@ assoc[,run_p_BH:=p.adjust(run_p,method='BH')]
 assoc[,group_p_BH:=p.adjust(group_p,method='BH')]
 write_tab(assoc,'10_PC1_10_run_and_group_partial_F_tests.tsv')
 plot_a <- melt(assoc[,.(PC,delta_R2_run)],id.vars='PC',variable.name='metric',value.name='delta_R2')
-p <- ggplot(plot_a,aes(x=PC,y=delta_R2,fill=PC))+geom_col(show.legend=FALSE)+
+# Nested linear models adjusting for disease group, sex, centered age, and RIN
+plot_a[,PC:=factor(PC,levels=pcs)]
+p <- ggplot(plot_a,aes(x=PC,y=delta_R2))+geom_col(width=.7,fill='#4F83B6')+
   geom_text(data=assoc,aes(x=PC,y=delta_R2_run,label=paste0('FDR=',fmt(run_p_BH))),
-            inherit.aes=FALSE,vjust=-0.3,size=3)+
-  coord_cartesian(ylim=c(0,max(assoc$delta_R2_run,na.rm=TRUE)*1.25+0.005))+
-  theme_classic(base_size=11)+labs(title='Incremental variance in expression PCs associated with run pair',
-    subtitle='Nested linear models adjusting for disease group, sex, centered age, and RIN',
-    x='Expression PC',y='Change in R-squared when run pair is added')
-save_plot(p,'Figure_03_PC1_10_incremental_run_R2',11,6)
+            inherit.aes=FALSE,angle=90,hjust=-.1,size=(font_size-2)/.pt)+
+  # Headroom for the rotated FDR labels above the tallest bar
+  scale_y_continuous(expand=expansion(mult=c(0,.6)))+
+  theme_cwow()+theme_rotate_x()+
+  labs(title='PC variance added by run pair',x='Expression PC',y='Change in R-squared')
+save_plot(p,'Figure_03_PC1_10_incremental_run_R2',width=3.5,height=2.5)
 # PCA plots use run pairs as a descriptive legend; groups use the fixed palette.
 for(v in c('run_pair','group')) {
-  p <- ggplot(score,aes(PC1,PC2,color=.data[[v]]))+geom_point(size=2,alpha=.85)+
-    theme_classic(base_size=12)+labs(title=paste('Expression PCA by',v),
-    x='PC1',y='PC2',color=if(v=='group')'Group' else 'Run pair')
-  if(v=='group')p<-p+scale_color_manual(values=GROUP_COLORS,drop=FALSE)
-  save_plot(p,paste0('Figure_04_PCA_',v),if(v=='run_pair')12 else 9,7)
+  p <- ggplot(score,aes(PC1,PC2,color=.data[[v]]))+geom_point(size=point_size,alpha=point_alpha)+
+    theme_cwow(legend_position='right')+labs(title=paste('Expression PCA by',sub('_',' ',v)),
+    x='PC1',y='PC2',color=NULL)
+  if(v=='group')p<-p+scale_color_group()
+  # Many run pairs: legend would dwarf the panel
+  if(v=='run_pair' && nlevels(droplevels(score$run_pair))>12) p<-p+theme(legend.position='none')
+  save_plot(p,paste0('Figure_04_PCA_',v),width=3.5,height=2.5)
 }
 # Quantify overlap of run-pair design with each disease group. No automatic
 # batch selection: full-rank alone is not proof of a scientifically useful batch.

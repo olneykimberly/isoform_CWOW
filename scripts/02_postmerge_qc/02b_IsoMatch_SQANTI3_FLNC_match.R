@@ -6,15 +6,14 @@
 # the huge in-memory tracking grouping that terminated earlier runs.
 # IMPORTANT: SQANTI3 FL may not have the same counting semantics as IsoMatch.
 # A discrepancy is diagnostic, not automatically evidence of erroneous counts.
+# Inputs: 01b with_sr merge (n = 276) and each sample's
+#   <sample>.sqanti3_with_sr_rescued_classification.txt (paths in cwow_plot_functions.R).
 # ============================================================================
 
 # --------------------------- USER SETTINGS ---------------------------------
-BASE <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/results/isomatch_outputs'
-PREMERGE_DIR <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/grandcanyon/results'
-TRACK <- file.path(BASE,'02_out_CWOWSamplesCohort/CWOWSamplesCohort.track.tsv.gz')
-UNFILTERED <- file.path(BASE,'03_qc_results_CWOWSamplesCohort_rescuedLR_dedup274_v3',
-                        'rescuedLR_dedup274_v3_merged_raw_count_matrix_unfiltered.tsv')
-OUT <- file.path(BASE,'05_DTE_DTU','QC_IsoMatch_FL_reconciliation_disk_backed')
+source('/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R')
+UNFILTERED <- UNFILTERED_COUNTS
+OUT <- file.path(RESULTS_DIR,paste0('QC_IsoMatch_FL_reconciliation_',RUN_TAG))
 TRACK_LINES_PER_CHUNK <- 50000L    # reduce to 10000 if memory is constrained
 N_BUCKETS <- 128L                 # larger number -> smaller mapping partitions
 SAMPLES_PER_BLOCK <- 2L          # reduce to 1 for low memory
@@ -55,25 +54,26 @@ run_audit <- function() {
   if(TRACK_LINES_PER_CHUNK < 1L || SAMPLES_PER_BLOCK < 1L || N_BUCKETS < 1L)
     stop('Invalid chunk/block/bucket settings')
 
-  log_line('Indexing SQANTI3 classifications')
-  paths <- list.files(PREMERGE_DIR,pattern='_rescued_classification\\.txt(\\.gz)?$',
-                      recursive=TRUE,full.names=TRUE)
-  paths <- paths[!grepl('with_sr',paths,ignore.case=TRUE)]
-  index <- data.table(sample_id=sub('_rescued_classification\\.txt(\\.gz)?$','',basename(paths)),path=paths)
-  if(!nrow(index) || anyDuplicated(index$sample_id)) stop('Missing/duplicate SQANTI3 sample IDs')
-  log_line('SQANTI3 classification files: ',nrow(index))
+  # with_sr rescued classifications at their exact paths (same files 01b used for FL counts)
+  log_line('Indexing with_sr SQANTI3 classifications')
+  index <- data.table(sample_id=EXPECTED_SAMPLE_IDS,
+                      path=with_sr_classification_path(EXPECTED_SAMPLE_IDS))
+  absent <- index[!file.exists(path) | file.size(path)==0]
+  if(nrow(absent)) stop('Missing/empty with_sr classifications: ',paste(head(absent$path,10),collapse=', '))
+  log_line('with_sr SQANTI3 classification files: ',nrow(index))
 
   header <- names(fread(UNFILTERED,nrows=0L,check.names=FALSE))
   log_line('Unfiltered matrix header: ',paste(head(header,6),collapse=' | '))
   id_col <- 'merged_isoform_id'
   if(!(id_col %in% header)) stop('Expected merged_isoform_id column not found; columns: ',paste(head(header,10),collapse=', '))
   samples <- setdiff(header,id_col)
-  if(length(samples)!=274L || anyDuplicated(samples)) stop('Expected 274 unique sample columns, found ',length(samples))
-  if(!all(samples %in% index$sample_id)) stop('Missing SQANTI3 classifications for matrix samples: ',paste(setdiff(samples,index$sample_id),collapse=', '))
-  extra <- index[!sample_id %in% samples]
-  write_tab(extra,file.path(OUT,'SQANTI3_samples_not_in_count_matrix.tsv'))
-  log_line('Count matrix cohort: ',length(samples),' samples; extra SQANTI3 files: ',nrow(extra),
-           if(nrow(extra)) paste0(' [',paste(extra$sample_id,collapse=', '),']') else '')
+  if(length(samples)!=EXPECTED_SAMPLES || anyDuplicated(samples))
+    stop('Expected ',EXPECTED_SAMPLES,' unique sample columns, found ',length(samples))
+  if(!setequal(samples,EXPECTED_SAMPLE_IDS))
+    stop('Count matrix samples differ from merge manifest; absent: ',
+         paste(head(setdiff(EXPECTED_SAMPLE_IDS,samples),10),collapse=', '),
+         '; unexpected: ',paste(head(setdiff(samples,EXPECTED_SAMPLE_IDS),10),collapse=', '))
+  log_line('Count matrix cohort: ',length(samples),' samples (matches merge manifest)')
   sample_order <- sort(samples)
   setkey(index,sample_id)
 
@@ -92,7 +92,7 @@ run_audit <- function() {
     h <- strsplit(readLines(con,n=1L,warn=FALSE),'\t',fixed=TRUE)[[1]]
     cols <- match(c('merged_tx_id','src_tx_id','src_file_name'),h)
     if(anyNA(cols)) stop('Missing required tracking columns: ',paste(h,collapse=', '))
-    n_lines <- 0; n_unmatched <- 0; n_extra <- 0; chunk_id <- 0L
+    n_lines <- 0; n_unmatched <- 0; chunk_id <- 0L
     repeat {
       lines <- readLines(con,n=TRACK_LINES_PER_CHUNK,warn=FALSE)
       if(!length(lines)) break
@@ -108,7 +108,6 @@ run_audit <- function() {
       z[,sample_id:=sub('^(CWOW_[^._/]+).*','\\1',sample_id)]
       n_lines <- n_lines+nrow(z)
       n_unmatched <- n_unmatched+sum(!z$sample_id %in% index$sample_id)
-      n_extra <- n_extra+sum(z$sample_id %in% extra$sample_id)
       z <- z[sample_id %in% samples,.(sample_id,src_tx_id=as.character(src_tx_id),merged_tx_id=as.character(merged_tx_id))]
       if(nrow(z)) {
         z[,bucket:=bucket_of(sample_id,sample_order)]
@@ -126,8 +125,7 @@ run_audit <- function() {
       }
     }
     close(con)
-    log_line('Tracking stream complete: ',n_lines,' rows; unmatched SQANTI3 rows: ',n_unmatched,
-             '; rows for extra SQANTI3 samples: ',n_extra)
+    log_line('Tracking stream complete: ',n_lines,' rows; rows with unrecognized sample: ',n_unmatched)
     if(n_lines==0L || n_unmatched/n_lines > .01) stop('Tracking-to-SQANTI3 mapping rate below 99%')
 
     duplicate_parts <- list();ambiguous_parts <- list();diagnostics <- list()
@@ -178,7 +176,7 @@ run_audit <- function() {
     total_amb <- sum(dup_stats$ambiguous_source_pairs)
   }
 
-  # Validate matrix IDs once, without loading 274 count columns.
+  # Validate matrix IDs once, without loading the sample count columns.
   log_line('Reading merged transcript IDs only')
   ids <- as.character(fread(UNFILTERED,select=id_col,showProgress=FALSE)[[1]])
   if(anyNA(ids) || any(!nzchar(ids)) || anyDuplicated(ids)) stop('Invalid or duplicate merged transcript IDs')
@@ -258,16 +256,22 @@ run_audit <- function() {
             sum(stats$observed_total_FL),sum(stats$n_discrepant_transcripts),
             sum(stats$sum_absolute_difference),sum(stats$n_expected_ids_absent_from_matrix)))
   write_tab(summary,file.path(OUT,'overall_audit_summary.tsv'))
-  p <- ggplot(stats,aes(mapped_expected_FL,observed_total_FL))+geom_point(alpha=.7)+
-    geom_abline(slope=1,intercept=0,linetype=2)+theme_classic()+
-    labs(title='IsoMatch FL reconciliation by sample',x='Mapped SQANTI3 FL',y='Unfiltered IsoMatch FL')
-  ggsave(file.path(OUT,'Figure_01_sample_FL_reconciliation.png'),p,width=8,height=6,dpi=300)
-  ggsave(file.path(OUT,'Figure_01_sample_FL_reconciliation.pdf'),p,width=8,height=6)
-  p <- ggplot(stats,aes(reorder(sample_id,sum_absolute_difference),sum_absolute_difference))+
-    geom_col()+coord_flip()+theme_classic()+theme(axis.text.y=element_text(size=4))+
-    labs(title='Absolute FL discrepancy by sample',x='Sample',y='Absolute count difference')
-  ggsave(file.path(OUT,'Figure_02_sample_discrepancy.png'),p,width=12,height=18,dpi=300)
-  log_line('SUCCESS: 274-sample audit complete; inspect overall_audit_summary.tsv')
+  # Figures: shared CWOW style (theme_cwow, 8 pt, small vector PDFs)
+  stats[,group:=as_group_factor(sub('^CWOW_[^-]+-','',sample_id))]
+  p <- ggplot(stats,aes(mapped_expected_FL,observed_total_FL,color=group))+
+    geom_abline(slope=1,intercept=0,linetype=2,linewidth=line_width,color='grey50')+
+    geom_point(size=point_size,alpha=point_alpha)+scale_color_group(name=NULL)+
+    scale_x_continuous(labels=label_comma())+scale_y_continuous(labels=label_comma())+
+    labs(title='FL reconciliation by sample',x='Mapped SQANTI3 FL',y='Unfiltered IsoMatch FL')+
+    theme_cwow(legend_position='right')
+  save_plot(p,'Figure_01_sample_FL_reconciliation',width=3.5,height=2.5)
+  p <- ggplot(stats,aes(reorder(sample_id,-sum_absolute_difference),sum_absolute_difference,fill=group))+
+    geom_col(width=1)+scale_fill_group(name=NULL)+
+    scale_y_continuous(labels=label_comma(),expand=expansion(mult=c(0,.05)))+
+    labs(title='Absolute FL discrepancy by sample',x='Individual samples',y='Absolute count difference')+
+    theme_cwow()+theme_blank_x()
+  save_plot(p,'Figure_02_sample_discrepancy',width=7.2,height=2.6)
+  log_line('SUCCESS: ',length(samples),'-sample audit complete; inspect overall_audit_summary.tsv')
   log_line('Discrepancies do not by themselves prove incorrect IsoMatch counting semantics')
   invisible(summary)
 }

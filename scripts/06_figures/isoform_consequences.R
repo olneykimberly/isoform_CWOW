@@ -1,19 +1,20 @@
 # MAPT / SNCA / ITPKB: sequence-level ORF, translation, NMD and domain triage
 # Run interactively in Posit Workbench. NO DESeq2 fitting.
-# Outputs: results/DTE_isoform_structure_investigation/<GENE>/protein_consequences/
+# Input: isoform_structure.R output for the newest finished DTE snapshot (or SNAPSHOT_NAME).
+# Outputs: <DTE snapshot>/DTE_Figures/isoform_structure_investigation/<GENE>/protein_consequences/
+# Paths/style: cwow_plot_functions.R.
 # Predictions are hypotheses, NOT proof of translation, toxicity, NMD or loss of function.
 
+source('/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R')
 suppressPackageStartupMessages({
-  library(data.table)
   library(GenomicRanges)
   library(IRanges)
   library(Biostrings)
   library(Rsamtools)
-  library(ggplot2)
 })
-ROOT <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW'
-ATLAS <- file.path(ROOT,'results/DTE_isoform_structure_investigation')
-GENCODE_GTF <- '/tgen_labs/jfryer/projects/references/human/GRCh38/gencode.v38.annotation.gtf'
+SNAPSHOT_NAME <- NULL   # NULL = newest finished 04a snapshot; or 'snapshot_<time>'
+ATLAS <- file.path(dte_snapshot(SNAPSHOT_NAME),'DTE_Figures','isoform_structure_investigation')
+# GENCODE_GTF (v38) comes from cwow_plot_functions.R
 # REQUIRED: exact GRCh38 reference FASTA used with both GTFs; edit to an existing file.
 GENOME_FASTA <- '/tgen_labs/jfryer/projects/references/human/GRCh38/GRCh38.primary_assembly.genome.fa'
 # OPTIONAL domain TSV: gene_name, reference_transcript, domain_name, start_aa, end_aa
@@ -24,7 +25,6 @@ MIN_ORF_AA <- 30L
 MAX_ORFS_PER_TRANSCRIPT <- 10L
 NMD_DISTANCE_NT <- 55L
 CHUNK_SIZE <- 100000L
-BASE_FONT_SIZE <- 20
 
 if(!file.exists(GENOME_FASTA))stop('Set GENOME_FASTA to an existing GRCh38 FASTA: ',GENOME_FASTA)
 if(!file.exists(GENCODE_GTF))stop('Missing GENCODE GTF: ',GENCODE_GTF)
@@ -276,9 +276,10 @@ for(gene in GENES){
  if(nrow(pdat)){
   pdat[,transcript_id:=factor(transcript_id,levels=rev(transcript_id[order(protein_length_aa)]))]
   p<-ggplot(pdat,aes(x=transcript_id,y=protein_length_aa,fill=candidate_interpretation))+geom_col()+coord_flip()+
-   labs(title=paste(gene,'predicted ORF lengths'),subtitle='Reference-guided where exact CDS retained; otherwise exploratory longest ORF',x=NULL,y='Predicted amino acids',fill=NULL)+
-   theme_minimal(base_size=BASE_FONT_SIZE)+theme(legend.position='bottom')
-  ggsave(file.path(od,'06_predicted_ORF_lengths.pdf'),p,width=12,height=max(5,0.55*nrow(pdat)+2),limitsize=FALSE)
+   # Reference-guided where exact CDS retained; otherwise exploratory longest ORF
+   labs(title=paste(gene,'predicted ORF lengths'),x=NULL,y='Predicted amino acids',fill=NULL)+
+   theme_cwow()
+  save_plot(p,'06_predicted_ORF_lengths',width=3.6,height=0.12*nrow(pdat)+1.2,out_dir=od)
  }
  logit(gene,': wrote ',nrow(summary),' isoform summaries to ',od)
 }

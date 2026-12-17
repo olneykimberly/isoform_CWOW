@@ -1,28 +1,21 @@
 # ============================================================================
 # CWOW FL audit: sample and disease-group plots
 # Source directly in Posit Workbench. Does not modify audit or DTE inputs.
-# Mapped FL = SQANTI3 full-length support successfully assigned to merged IDs.
+# Mapped FL = SQANTI3 (with_sr) full-length support successfully assigned to merged IDs.
+# Run after 02b_IsoMatch_SQANTI3_FLNC_match.R.
 # ============================================================================
 
 # USER SETTINGS --------------------------------------------------------------
-BASE <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/results/isomatch_outputs'
-AUDIT_DIR <- file.path(BASE, '05_DTE_DTU', 'QC_IsoMatch_FL_reconciliation_disk_backed')
+source('/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R')
+AUDIT_DIR <- file.path(RESULTS_DIR, paste0('QC_IsoMatch_FL_reconciliation_', RUN_TAG))
 INPUT <- file.path(AUDIT_DIR, 'sample_reconciliation.tsv')
 OUT <- file.path(AUDIT_DIR, 'Sample_Reconciliation_Figures')
-DPI <- 300
 # ---------------------------------------------------------------------------
+# Plot style (theme_cwow, group colors, save_plot) comes from cwow_plot_functions.R;
+# figures are small vector PDFs.
 
-for (pkg in c('data.table', 'ggplot2', 'scales')) {
-  if (!requireNamespace(pkg, quietly=TRUE)) stop('Install missing package: ',pkg)
-}
-suppressPackageStartupMessages(library(data.table))
-suppressPackageStartupMessages(library(ggplot2))
 dir.create(OUT, recursive=TRUE, showWarnings=FALSE)
 if (!file.exists(INPUT)) stop('Missing audit results: ',INPUT)
-
-GROUP_LEVELS <- c('Control','AD(AT)','LBD(S)','LBD(AS)','LBD(ATS)')
-GROUP_COLORS <- c('Control'='#377EB8','AD(AT)'='#E41A1C',
-                  'LBD(S)'='#6A3D9A','LBD(AS)'='#9E9AC8','LBD(ATS)'='#636363')
 
 log_file <- file.path(OUT, paste0('sample_reconciliation_plots_',format(Sys.time(),'%Y%m%d_%H%M%S'),'.log'))
 log_con <- file(log_file,'wt')
@@ -31,34 +24,17 @@ log_msg <- function(...) {
   cat(z,'\n'); cat(z,'\n',file=log_con); flush(log_con)
 }
 
-save_plot <- function(p, stem, width, height) {
-  for (ext in c('png','pdf')) {
-    f <- file.path(OUT,paste0(stem,'.',ext))
-    ggplot2::ggsave(f,plot=p,width=width,height=height,units='in',
-                    dpi=if(ext=='png') DPI else 300,limitsize=FALSE,bg='white')
-    log_msg('Saved: ',f)
-  }
-}
-
 tryCatch({
   d <- fread(INPUT)
   needed <- c('sample_id','source_total_FL','source_unmapped_FL',
               'mapped_expected_FL','observed_total_FL')
   if (!all(needed %in% names(d))) stop('Missing columns: ',paste(setdiff(needed,names(d)),collapse=', '))
   if (anyDuplicated(d$sample_id)) stop('Duplicate sample_id in reconciliation file')
-  # Sample labels from the audit include disease suffixes, e.g. CWOW_NA00118-LBD-AS.
-  # Use suffix anchoring so that LBD-AS is never confused with LBD-ATS.
-  x <- toupper(trimws(d$sample_id))
-  d[, group := fcase(
-    grepl('[-_]CONTROL$',x), 'Control',
-    grepl('[-_]AD(?:[-_]AT)?$',x), 'AD(AT)',
-    grepl('[-_]LBD[-_]ATS$',x), 'LBD(ATS)',
-    grepl('[-_]LBD[-_]AS$',x), 'LBD(AS)',
-    grepl('[-_]LBD[-_]S$',x), 'LBD(S)',
-    default=NA_character_)]
-  if (anyNA(d$group)) stop('Cannot determine disease group from sample IDs: ',
-                           paste(head(d[is.na(group),sample_id],15),collapse=', '))
-  d[, group := factor(group,levels=GROUP_LEVELS)]
+  if (!setequal(d$sample_id, EXPECTED_SAMPLE_IDS))
+    stop('Reconciliation samples (n = ',nrow(d),') differ from the ',EXPECTED_SAMPLES,
+         '-sample merge manifest; re-run 02b')
+  # Sample IDs end in the disease group, e.g. CWOW_NA00118-LBD-AS -> LBD(AS)
+  d[, group := as_group_factor(sub('^CWOW_[^-]+-','',sample_id))]
   d[, mapped_FL := as.numeric(mapped_expected_FL)]
   d[, unmapped_FL := as.numeric(source_unmapped_FL)]
   d[, mapping_pct := fifelse(source_total_FL>0,
@@ -81,76 +57,56 @@ tryCatch({
   log_msg('Read ',nrow(d),' samples; group counts: ',
           paste(paste(summary$group,summary$n_samples,sep='='),collapse=', '))
 
-  fmt <- scales::label_comma(accuracy=1)
-  base_theme <- theme_classic(base_size=12)+
-    theme(plot.title=element_text(face='bold',size=14),
-          plot.subtitle=element_text(size=10),
-          legend.position='none')
-  cols <- scale_fill_manual(values=GROUP_COLORS,drop=FALSE)
+  fmt <- label_comma(accuracy=1)
+  save_logged <- function(p, stem, width, height) {
+    save_plot(p, stem, width=width, height=height, out_dir=OUT)
+    log_msg('Saved: ', file.path(OUT, paste0(stem,'.pdf')))
+  }
 
   # 1. All samples; ordered by disease group and descending mapped FL within group.
-  p1 <- ggplot(d,aes(x=sample_order,y=mapped_FL,fill=group))+
-    geom_col(width=.95)+cols+
+  p1 <- ggplot(d,aes(x=factor(sample_order),y=mapped_FL,fill=group))+
+    geom_col(width=1)+scale_fill_group(name=NULL)+
+    facet_grid(~group,scales='free_x',space='free_x')+
     scale_y_continuous(labels=fmt,expand=expansion(mult=c(0,.05)))+
-    scale_x_continuous(breaks=NULL,expand=expansion(mult=c(.002,.002)))+
-    labs(title='Mapped full-length support by sample',
-         subtitle='Samples ordered by neuropathological group and mapped FL within group',
-         x='Samples (n = 274)',y='Mapped SQANTI3 FL counts')+base_theme+
-    theme(axis.line.x=element_blank(),axis.ticks.x=element_blank())
-  # Draw separators at group boundaries, with a group key below the plot.
-  ends <- d[,.(end=max(sample_order)),by=group]$end
-  p1 <- p1+geom_vline(xintercept=head(ends,-1)+.5,color='white',linewidth=.35)
-  save_plot(p1,'Figure_01_Mapped_FL_All_Samples_Bar',16,6)
+    labs(title='Mapped FL support per individual',x=paste0('Individual samples (n = ',nrow(d),')'),
+         y='Mapped SQANTI3 FL')+
+    theme_cwow()+theme_blank_x()+
+    theme(legend.position='none',panel.spacing.x=unit(1,'pt'))
+  save_logged(p1,'Figure_01_Mapped_FL_All_Samples_Bar',7.2,2.3)
 
-  # 2. Boxplots with sample dots: group differences and outliers visible.
-  p2 <- ggplot(d,aes(x=group,y=mapped_FL,fill=group))+
-    geom_boxplot(width=.63,outlier.shape=NA,alpha=.85,color='#303030',linewidth=.5)+
-    geom_jitter(width=.17,height=0,size=1.35,alpha=.58,color='#252525')+
-    cols+scale_y_continuous(labels=fmt,expand=expansion(mult=c(.03,.08)))+
-    labs(title='Mapped full-length support by disease group',
-         subtitle='Each point represents one sample; boxes show median and interquartile range',
-         x=NULL,y='Mapped SQANTI3 FL counts')+base_theme+
-    theme(axis.text.x=element_text(size=11))
-  save_plot(p2,'Figure_02_Mapped_FL_Group_Boxplot',10,6)
+  # 2. Group boxplots with sample points.
+  p2 <- make_group_boxplot(d,y='mapped_FL',y_label='Mapped SQANTI3 FL',y_labels=fmt,
+                           title='Mapped FL support by group')+theme_rotate_x()
+  save_logged(p2,'Figure_02_Mapped_FL_Group_Boxplot',3.2,2.3)
 
-  # 3. Sample bars faceted by group, free x-scale to accommodate different n.
-  # Keep common y-scale to allow between-group comparison.
+  # 3. Sample bars faceted by group; shared y-axis for between-group comparison.
   p3 <- ggplot(d,aes(x=within_group_order,y=mapped_FL,fill=group))+
-    geom_col(width=.92)+cols+
+    geom_col(width=.92)+scale_fill_group()+
     facet_wrap(~group,ncol=1,scales='free_x')+
     scale_y_continuous(labels=fmt,expand=expansion(mult=c(0,.06)))+
-    scale_x_continuous(breaks=NULL,expand=expansion(mult=c(.002,.002)))+
-    labs(title='Mapped full-length support for each sample, by disease group',
-         subtitle='Samples sorted from highest to lowest mapped FL within each group; shared y-axis scale',
-         x='Individual samples (sorted within group)',y='Mapped SQANTI3 FL counts')+base_theme+
-    theme(strip.background=element_rect(fill='#F2F2F2',color=NA),
-          strip.text=element_text(face='bold',hjust=0),
-          panel.spacing.y=grid::unit(.7,'lines'),
-          axis.line.x=element_blank(),axis.ticks.x=element_blank())
-  save_plot(p3,'Figure_03_Mapped_FL_Sample_Bars_Faceted',14,13)
+    labs(title='Mapped FL support per individual, by group',
+         x='Individual samples (sorted within group)',y='Mapped SQANTI3 FL')+
+    theme_cwow()+theme_blank_x()+theme(legend.position='none')
+  save_logged(p3,'Figure_03_Mapped_FL_Sample_Bars_Faceted',7.2,5)
 
-  # 4. Diagnostic: percentage of source FL successfully mapped to merged IDs.
-  p4 <- ggplot(d,aes(x=group,y=mapping_pct,fill=group))+
-    geom_boxplot(width=.63,outlier.shape=NA,alpha=.85,color='#303030')+
-    geom_jitter(width=.17,height=0,size=1.35,alpha=.58,color='#252525')+
-    cols+scale_y_continuous(labels=function(z) paste0(z,'%'))+
-    labs(title='Fraction of SQANTI3 FL support mapped to IsoMatch IDs',
-         subtitle='Mapped expected FL / total source FL × 100; this is not the observed-versus-expected agreement',
-         x=NULL,y='Source FL successfully mapped (%)')+base_theme
-  save_plot(p4,'Figure_04_Mapping_Percentage_Group_Boxplot',10,6)
+  # 4. Diagnostic: percentage of source FL mapped to merged IDs
+  #    (mapped expected FL / total source FL; not observed-vs-expected agreement).
+  p4 <- make_group_boxplot(d,y='mapping_pct',y_label='Source FL mapped (%)',
+                           y_labels=function(z) paste0(z,'%'),
+                           title='SQANTI3 FL mapped to IsoMatch IDs')+theme_rotate_x()
+  save_logged(p4,'Figure_04_Mapping_Percentage_Group_Boxplot',3.2,2.3)
 
-  # 5. Diagnostic: observed versus expected FL agreement, in counts.
+  # 5. Diagnostic: observed vs expected FL; dashed line = perfect agreement.
   p5 <- ggplot(d,aes(x=mapped_FL,y=observed_total_FL,color=group))+
-    geom_abline(slope=1,intercept=0,linetype='dashed',color='#777777')+
-    geom_point(alpha=.8,size=2)+
-    scale_color_manual(values=GROUP_COLORS,drop=FALSE)+
+    geom_abline(slope=1,intercept=0,linetype='dashed',color='grey50',linewidth=line_width)+
+    geom_point(size=point_size,alpha=point_alpha)+
+    scale_color_group(name=NULL)+
     scale_x_continuous(labels=fmt)+scale_y_continuous(labels=fmt)+
     coord_equal()+
-    labs(title='FL count reconciliation across samples',
-         subtitle='Dashed line indicates perfect agreement',
-         x='Expected mapped SQANTI3 FL',y='Observed IsoMatch FL',color='Group')+
-    base_theme+theme(legend.position='right')
-  save_plot(p5,'Figure_05_Expected_vs_Observed_FL',8,7)
+    labs(title='FL reconciliation across samples',
+         x='Expected mapped SQANTI3 FL',y='Observed IsoMatch FL')+
+    theme_cwow(legend_position='right')
+  save_logged(p5,'Figure_05_Expected_vs_Observed_FL',3.5,2.5)
 
   log_msg('SUCCESS: all plots and summaries saved to ',OUT)
 },error=function(e){log_msg('ERROR: ',conditionMessage(e));stop(e)},

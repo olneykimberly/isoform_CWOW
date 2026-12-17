@@ -1,29 +1,30 @@
 # ============================================================================
-# 06f | CWOW Oarfish DTE: ASHR SHRUNKEN log2FC TABLES + FIGURES
+# 06d | CWOW Oarfish DTE: ASHR SHRUNKEN log2FC TABLES + FIGURES
 # Source directly in Posit Workbench (no command-line arguments).
 # DOES NOT LOAD FITTED DDS, RUN DESeq2, OR MODIFY ORIGINAL RESULTS.
-# Designed to run alongside 06e with modest additional memory.
+# Modest memory: reads one comparison table at a time.
 #
 # Shrinkage: ashr::ash on the ORIGINAL DESeq2 Wald log2FC and lfcSE, jointly
 # over all finite transcripts in each contrast. This is an empirical-Bayes
 # ashr shrinkage of coefficient estimates; it is not a DESeq2 refit.
-# Original pvalue/padj are unchanged; 06e sensitivity checks are pending.
+# Original pvalue/padj are unchanged; see 06_DTE_Oarfish_Sensitivity_Diagnostics.R.
 # Transcript-level DTE, not gene-level DEG. Zero shrunken LFC => no direction.
+# Input: newest finished 04a DTE snapshot (or SNAPSHOT_NAME) + its 05b annotation.
+# Output: <DTE snapshot>/DTE_Figures/ashr_shrunken/ (read by 06e and 06f).
+# Paths/style: cwow_plot_functions.R.
 # ============================================================================
 
+source('/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R')
 suppressPackageStartupMessages({
-  library(data.table)
-  library(ggplot2)
   library(ggrepel)
   library(ashr)
 })
 
 # --------------------------- EDITABLE SETTINGS ------------------------------
-ROOT <- '/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW'
-DTE_ROOT <- file.path(ROOT, 'results', 'DTE_Oarfish_IsoMatchMerge')
-SNAPSHOT <- file.path(DTE_ROOT, 'snapshot_20261012_194009')
-ANNOTATED <- file.path(DTE_ROOT, 'DTE_with_gene_names')
-OUT <- file.path(DTE_ROOT, 'DTE_Figures', '06f_ashr_shrunken_20261012_194009')
+SNAPSHOT_NAME <- NULL   # NULL = newest finished 04a snapshot; or 'snapshot_<time>'
+SNAPSHOT <- dte_snapshot(SNAPSHOT_NAME)
+ANNOTATED <- file.path(SNAPSHOT, 'DTE_with_gene_names')   # from 05b
+OUT <- file.path(SNAPSHOT, 'DTE_Figures', 'ashr_shrunken')
 INCLUDE_TDP43 <- TRUE
 FDR <- 0.05
 TOP_N_LABELS <- 5L
@@ -31,13 +32,11 @@ TOP_N_HEATMAP <- 10L  # per direction per comparison
 TOP_N_CROSS <- 8L    # per direction per comparison, union across comparisons
 MAX_OPPOSITE_GENES <- 30L
 WRITE_FULL_TABLES <- TRUE
-DPI <- 300L
-UP_COLOR <- '#E41A1C'
-DOWN_COLOR <- '#377EB8'
-NS_COLOR <- '#B8B8B8'
+UP_COLOR <- up_color
+DOWN_COLOR <- down_color
+NS_COLOR <- ns_color
 # ---------------------------------------------------------------------------
 
-if (!dir.exists(SNAPSHOT)) stop('Snapshot not found: ', SNAPSHOT)
 for (pkg in c('data.table','ggplot2','ggrepel','ashr')) {
   if (!requireNamespace(pkg, quietly=TRUE)) stop('Missing R package: ',pkg)
 }
@@ -45,31 +44,22 @@ dir.create(OUT, recursive=TRUE, showWarnings=FALSE)
 for (sub in c('tables','volcano','heatmaps_per_comparison','heatmaps_cross_comparison',
               'heatmaps_summary','heatmaps_opposite_isoforms'))
   dir.create(file.path(OUT,sub), recursive=TRUE, showWarnings=FALSE)
-LOG <- file.path(OUT,'06f_log.txt')
+LOG <- file.path(OUT,'ashr_shrunken_log.txt')
 log_msg <- function(...) {
   msg <- paste0(format(Sys.time(),'%Y-%m-%d %H:%M:%S'),' | ',paste0(...,collapse=''))
   message(msg); cat(msg,'\n',file=LOG,append=TRUE)
 }
 
-labels <- c(
-  AD_vs_CONTROL='AD(AT) vs Control',
-  LBD_S_vs_CONTROL='LBD(S) vs Control',
-  LBD_AS_vs_CONTROL='LBD(AS) vs Control',
-  LBD_ATS_vs_CONTROL='LBD(ATS) vs Control',
-  LBD_S_vs_AD='LBD(S) vs AD(AT)',
-  LBD_AS_vs_AD='LBD(AS) vs AD(AT)',
-  LBD_ATS_vs_AD='LBD(ATS) vs AD(AT)',
-  LBD_AS_vs_LBD_S='LBD(AS) vs LBD(S)',
-  LBD_ATS_vs_LBD_S='LBD(ATS) vs LBD(S)',
-  LBD_ATS_vs_LBD_AS='LBD(ATS) vs LBD(AS)'
-)
-if (INCLUDE_TDP43) labels <- c(labels,TDP43_positive_vs_negative='TDP-43+ vs TDP-43-')
-control_names <- c('AD_vs_CONTROL','LBD_S_vs_CONTROL','LBD_AS_vs_CONTROL','LBD_ATS_vs_CONTROL')
+comparisons <- names(DISEASE_COMPARISONS)
+if (INCLUDE_TDP43) comparisons <- c(comparisons,TDP43_COMPARISON)  # skipped below if not fitted
+labels <- setNames(comparison_label(comparisons),comparisons)
+control_names <- DISEASE_VS_CONTROL
 
-save_plot <- function(p, stem, width=10, height=7.5) {
-  ggsave(paste0(stem,'.pdf'),p,width=width,height=height,units='in',limitsize=FALSE)
-  ggsave(paste0(stem,'.png'),p,width=width,height=height,units='in',dpi=DPI,limitsize=FALSE)
-}
+# PDF via the shared saver: stem = <dir>/<name>
+save_fig <- function(p, stem, width=3.2, height=3)
+  save_plot(p, basename(stem), width=width, height=height, out_dir=dirname(stem))
+theme_heat <- function() theme_cwow(legend_position='right') + theme(panel.grid=element_blank())
+cell_text <- (font_size-1)/.pt
 
 # Only load columns needed from annotation, avoiding a second full DTE table.
 read_annotation <- function(nm) {
@@ -177,22 +167,24 @@ for (nm in names(labels)) {
                     log2FC_shrunken,lfcSE,padj,direction)],
          file.path(OUT,'tables',paste0(nm,'_volcano_labels.tsv')),sep='\t')
   p <- ggplot(plot_d,aes(x=log2FC_shrunken,y=neglog10FDR,color=direction))+
-    geom_point(size=.65,alpha=.5)+
+    geom_point(size=point_size*0.6,alpha=.5,stroke=0)+
     scale_color_manual(values=c(Down=DOWN_COLOR,NS=NS_COLOR,Up=UP_COLOR),
                        breaks=c('Down','NS','Up'))+
-    ggrepel::geom_text_repel(data=lab,aes(label=plot_label),size=3,
-      max.overlaps=Inf,box.padding=.35,point.padding=.15,seed=123,
+    guides(color=guide_legend(override.aes=list(size=1.5,alpha=1)))+
+    ggrepel::geom_text_repel(data=lab,aes(label=plot_label),size=(font_size-2)/.pt,
+      max.overlaps=Inf,box.padding=.2,point.padding=.1,seed=123,segment.size=.2,
       min.segment.length=0,show.legend=FALSE)+
+    annotate('text',x=-Inf,y=Inf,hjust=-0.1,vjust=1.5,size=(font_size-1)/.pt,
+             color=DOWN_COLOR,label=paste0('Down: ',format(n_down,big.mark=',')))+
+    annotate('text',x=Inf,y=Inf,hjust=1.1,vjust=1.5,size=(font_size-1)/.pt,
+             color=UP_COLOR,label=paste0('Up: ',format(n_up,big.mark=',')))+
+    # y = original DESeq2 BH FDR; x = ashr-shrunken effect size
     labs(title=unname(labels[nm]),
-      subtitle=sprintf('Original FDR < %.2f | Up: %s  Down: %s | ashr-shrunken effect sizes',
-                       FDR,format(n_up,big.mark=','),format(n_down,big.mark=',')),
-      x='Shrunken log2 fold change (ashr)',
-      y=expression(-log[10]('original adjusted p-value (FDR)')),
-      color='DTE direction',
-      caption='Exploratory visualization: original DESeq2 FDR; sensitivity diagnostics pending.')+
-    theme_bw(base_size=12)+theme(plot.title=element_text(face='bold'),
-      panel.grid.minor=element_blank())
-  save_plot(p,file.path(OUT,'volcano',paste0(nm,'_ashr_volcano')))
+      x='Shrunken log2FC (ashr)',
+      y=expression(-log[10]~'FDR'),
+      color=NULL)+
+    theme_cwow()
+  save_fig(p,file.path(OUT,'volcano',paste0(nm,'_ashr_volcano')))
 
   # Per-comparison signed log2FC heatmap of top significant transcripts.
   if (nrow(sig)) {
@@ -211,11 +203,11 @@ for (nm in names(labels)) {
         geom_tile(color='white',linewidth=.3)+
         scale_fill_gradient2(low=DOWN_COLOR,mid='white',high=UP_COLOR,
                              midpoint=0,name='Shrunken\nlog2FC')+
-        labs(title=unname(labels[nm]),subtitle='Top significant transcripts per direction, ranked by original FDR',
-             x=NULL,y=NULL)+theme_minimal(base_size=11)+
-        theme(panel.grid=element_blank(),axis.text.x=element_text(angle=25,hjust=1))
-      save_plot(h,file.path(OUT,'heatmaps_per_comparison',paste0(nm,'_top_DTE_ashr')),
-                width=8,height=max(5,min(13,2.5+.32*nrow(top))))
+        # Top significant transcripts per direction, ranked by original FDR
+        labs(title=paste0(unname(labels[nm]),': top DTE'),x=NULL,y=NULL)+
+        theme_heat()+theme(axis.text.x=element_blank(),axis.ticks.x=element_blank())
+      save_fig(h,file.path(OUT,'heatmaps_per_comparison',paste0(nm,'_top_DTE_ashr')),
+               width=3.2,height=0.12*nrow(top)+0.8)
     }
     # Union of top FDR hits across comparisons for cross-comparison heatmap.
     for (dir in c('Up','Down')) {
@@ -257,13 +249,12 @@ for (nm in names(labels)) {
         geom_tile(color='white',linewidth=.3)+
         scale_fill_gradient2(low=DOWN_COLOR,mid='white',high=UP_COLOR,
                              midpoint=0,name='Shrunken\nlog2FC')+
-        labs(title=paste0(unname(labels[nm]),' — opposite-direction isoforms'),
-             subtitle='Genes with significant up- and downregulated transcripts (original FDR)',
-             x=NULL,y=NULL)+theme_minimal(base_size=10)+
-        theme(panel.grid=element_blank())
-      save_plot(ph,file.path(OUT,'heatmaps_opposite_isoforms',
-                             paste0(nm,'_opposite_isoforms_ashr')),
-                width=10,height=max(5,min(26,2+.24*nrow(o))))
+        # Genes with significant up- and downregulated transcripts (original FDR)
+        labs(title=paste0(unname(labels[nm]),': opposite isoforms'),x=NULL,y=NULL)+
+        theme_heat()+theme(axis.text.x=element_blank(),axis.ticks.x=element_blank())
+      save_fig(ph,file.path(OUT,'heatmaps_opposite_isoforms',
+                            paste0(nm,'_opposite_isoforms_ashr')),
+               width=3.4,height=0.12*nrow(o)+0.8)
     }
   }
 
@@ -276,7 +267,7 @@ for (nm in names(labels)) {
 
 if (!length(summary_rows)) stop('No comparisons processed. Check SNAPSHOT path.')
 summary_dt <- rbindlist(summary_rows,fill=TRUE)
-fwrite(summary_dt,file.path(OUT,'06f_all_comparisons_summary.tsv'),sep='\t')
+fwrite(summary_dt,file.path(OUT,'ashr_all_comparisons_summary.tsv'),sep='\t')
 if (length(opp_rows))
   fwrite(rbindlist(opp_rows,fill=TRUE),
          file.path(OUT,'heatmaps_opposite_isoforms','opposite_isoform_summary.tsv'),sep='\t')
@@ -287,24 +278,25 @@ summary_long <- melt(summary_dt,
   measure.vars=c('n_shrunk_direction_down','n_shrunk_direction_up'),
   variable.name='direction',value.name='n_transcripts')
 summary_long[,direction:=fifelse(direction=='n_shrunk_direction_up','Up','Down')]
-summary_long[,label:=factor(label,levels=rev(unname(labels[labels %in% summary_dt$comparison])))]
+summary_long[,label:=factor(label,levels=rev(unname(labels[names(labels) %in% summary_dt$comparison])))]
 ps <- ggplot(summary_long,aes(x=direction,y=label,fill=n_transcripts))+
-  geom_tile(color='white',linewidth=.6)+geom_text(aes(label=n_transcripts),size=3.4)+
-  scale_fill_gradient(low='white',high='#377EB8',name='DTEs')+
-  labs(title='Significant DTEs by comparison',
-       subtitle='Original FDR < 0.05; direction from shrunken log2FC',x=NULL,y=NULL)+
-  theme_minimal(base_size=12)+theme(panel.grid=element_blank())
-save_plot(ps,file.path(OUT,'heatmaps_summary','all_comparisons_up_down'),width=8,height=7.5)
+  geom_tile(color='white',linewidth=.4)+geom_text(aes(label=n_transcripts),size=cell_text)+
+  scale_fill_gradient(low='white',high=DOWN_COLOR,name='DTEs')+
+  # Original FDR < 0.05; direction from shrunken log2FC
+  labs(title='DTE by comparison',x=NULL,y=NULL)+
+  theme_heat()
+save_fig(ps,file.path(OUT,'heatmaps_summary','all_comparisons_up_down'),
+         width=3.2,height=0.2*uniqueN(summary_long$label)+0.9)
 ctrl <- summary_long[comparison %in% control_names]
 if (nrow(ctrl)) {
   ctrl[,label:=factor(as.character(label),levels=rev(unname(labels[control_names])))]
   pc <- ggplot(ctrl,aes(x=direction,y=label,fill=n_transcripts))+
-    geom_tile(color='white',linewidth=.6)+geom_text(aes(label=n_transcripts),size=4)+
-    scale_fill_gradient(low='white',high='#377EB8',name='DTEs')+
-    labs(title='Disease groups versus Control',
-         subtitle='Original FDR < 0.05; direction from shrunken log2FC',x=NULL,y=NULL)+
-    theme_minimal(base_size=12)+theme(panel.grid=element_blank())
-  save_plot(pc,file.path(OUT,'heatmaps_summary','disease_vs_control_up_down'),width=8,height=5.5)
+    geom_tile(color='white',linewidth=.4)+geom_text(aes(label=n_transcripts),size=cell_text)+
+    scale_fill_gradient(low='white',high=DOWN_COLOR,name='DTEs')+
+    labs(title='DTE vs Control',x=NULL,y=NULL)+
+    theme_heat()
+  save_fig(pc,file.path(OUT,'heatmaps_summary','disease_vs_control_up_down'),
+           width=3.2,height=0.2*uniqueN(ctrl$label)+0.9)
 }
 
 # Cross-comparison signed LFC heatmap: selected union of significant transcripts.
@@ -336,31 +328,28 @@ if (length(cross_rows) && WRITE_FULL_TABLES) {
     geom_tile(color='white',linewidth=.1)+
     scale_fill_gradient2(low=DOWN_COLOR,mid='white',high=UP_COLOR,
                          midpoint=0,na.value='grey85',name='Shrunken\nlog2FC')+
-    labs(title='Top significant DTEs across comparisons',
-         subtitle='Transcript selection by original FDR; cells show shrunken log2FC in every contrast',
-         x=NULL,y=NULL)+theme_minimal(base_size=10)+
-    theme(panel.grid=element_blank(),axis.text.x=element_text(angle=50,hjust=1))
-  save_plot(p_cross,file.path(OUT,'heatmaps_cross_comparison',
-                              'all_comparisons_top_transcripts_ashr'),
-            width=15,height=max(8,min(42,3+.19*nrow(picks))))
+    # Selection by original FDR; cells show shrunken log2FC in every contrast
+    labs(title='Top DTE across comparisons',x=NULL,y=NULL)+
+    theme_heat()+theme_rotate_x(45)+theme(axis.text.y=element_text(size=font_size-2))
+  save_fig(p_cross,file.path(OUT,'heatmaps_cross_comparison',
+                             'all_comparisons_top_transcripts_ashr'),
+           width=5,height=0.1*nrow(picks)+1.4)
   control_cross <- cross[as.character(comparison) %in% unname(labels[control_names])]
   if (nrow(control_cross)) {
     p_control <- ggplot(control_cross,aes(x=comparison,y=row_label,fill=log2FC_shrunken))+
       geom_tile(color='white',linewidth=.1)+
       scale_fill_gradient2(low=DOWN_COLOR,mid='white',high=UP_COLOR,
                            midpoint=0,na.value='grey85',name='Shrunken\nlog2FC')+
-      labs(title='Disease groups versus Control — shrunken DTE effects',
-           subtitle='Selected transcripts across all contrasts; original FDR used for selection',
-           x=NULL,y=NULL)+theme_minimal(base_size=10)+
-      theme(panel.grid=element_blank(),axis.text.x=element_text(angle=45,hjust=1))
-    save_plot(p_control,file.path(OUT,'heatmaps_cross_comparison',
-                                 'disease_vs_control_top_transcripts_ashr'),
-              width=11,height=max(8,min(42,3+.19*nrow(picks))))
+      labs(title='Top DTE vs Control (shrunken)',x=NULL,y=NULL)+
+      theme_heat()+theme_rotate_x(45)+theme(axis.text.y=element_text(size=font_size-2))
+    save_fig(p_control,file.path(OUT,'heatmaps_cross_comparison',
+                                'disease_vs_control_top_transcripts_ashr'),
+             width=3.6,height=0.1*nrow(picks)+1.4)
   }
 }
 
 writeLines(c(
-  '06f: ASHR SHRUNKEN DTE EFFECT-SIZE FIGURES',
+  '06d: ASHR SHRUNKEN DTE EFFECT-SIZE FIGURES',
   paste('Original snapshot:',SNAPSHOT),
   paste('Output:',OUT),
   'No DESeq2 refitting; no original results overwritten.',
@@ -368,10 +357,10 @@ writeLines(c(
   'Original DESeq2 p-values and BH-adjusted FDR retained unchanged.',
   'Up/down classifications use original FDR and sign of shrunken log2FC.',
   'The ashr s-value is NOT a BH-adjusted p-value.',
-  'Plots are preliminary pending 06e Cook/independent-filtering sensitivity analysis.',
+  'Check Cook/independent-filtering sensitivity (06_DTE_Oarfish_Sensitivity_Diagnostics.R).',
   'Normalized-expression row-Z-score heatmaps are NOT recreated: shrinkage applies',
   'to differential effect estimates, not to normalized per-sample expression.',
   'Cross-comparison plots use top original-FDR hits, displaying shrunken effects',
   'in all comparisons regardless of significance in those other comparisons.'
-),file.path(OUT,'README_06f.txt'))
+),file.path(OUT,'README_ashr_shrunken.txt'))
 log_msg('DONE. Figures and tables: ',OUT)
