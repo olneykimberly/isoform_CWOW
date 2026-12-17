@@ -172,6 +172,7 @@ make_volcano <- function(d,selected,title_text) {
       breaks=c("Downregulated","Upregulated","Not significant"),
       drop=FALSE,name=NULL)+
     guides(color=guide_legend(override.aes=list(size=1.5,alpha=1)))+
+    scale_y_continuous(expand=expansion(mult=c(0.02,0.14)))+
     labs(title=title_text,
          x=expression(log[2]~"fold change"),
          y=expression(-log[10]~"FDR"))+
@@ -188,7 +189,7 @@ make_volcano <- function(d,selected,title_text) {
         max.overlaps=MAX_LABEL_OVERLAPS,seed=20261013,
         box.padding=0.2,point.padding=0.1,
         min.segment.length=0,segment.color="#888888",segment.size=0.2,
-        force=1.2,force_pull=0.5)
+        force=1.2,force_pull=0.5,ylim=c(NA,max(d$neglog10FDR,na.rm=TRUE)))
   }
   p
 }

@@ -173,7 +173,8 @@ for (nm in names(labels)) {
     guides(color=guide_legend(override.aes=list(size=1.5,alpha=1)))+
     ggrepel::geom_text_repel(data=lab,aes(label=plot_label),size=(font_size-2)/.pt,
       max.overlaps=Inf,box.padding=.2,point.padding=.1,seed=123,segment.size=.2,
-      min.segment.length=0,show.legend=FALSE)+
+      min.segment.length=0,show.legend=FALSE,ylim=c(NA,max(plot_d$neglog10FDR)))+
+    scale_y_continuous(expand=expansion(mult=c(0.02,0.14)))+
     annotate('text',x=-Inf,y=Inf,hjust=-0.1,vjust=1.5,size=(font_size-1)/.pt,
              color=DOWN_COLOR,label=paste0('Down: ',format(n_down,big.mark=',')))+
     annotate('text',x=Inf,y=Inf,hjust=1.1,vjust=1.5,size=(font_size-1)/.pt,

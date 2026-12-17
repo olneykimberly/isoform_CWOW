@@ -23,6 +23,8 @@ CONTROL <- DISEASE_VS_CONTROL
 # Disease group of each vs-Control comparison, e.g. 'AD(AT)'
 NAMES <- setNames(unname(group_labels[vapply(DISEASE_COMPARISONS[CONTROL],`[`,'',1)]),CONTROL)
 COLORS <- group_label_colors
+# Same PDF device (and font) as save_plot()
+pdf_device <- if (capabilities('cairo')) grDevices::cairo_pdf else grDevices::pdf
 load_result <- function(nm) {
   f <- file.path(ANNOTATED,nm,'DTU_transcript_results_GENCODE.tsv.gz')
   if (!file.exists(f)) stop('Missing annotated result: ',f,'; run 05c_DTU_satuRn_GENCODE_annotation.R first')
@@ -82,7 +84,7 @@ plot_heat <- function(mat,prefix,title) {
                               labels_gp=grid::gpar(fontsize=font_size-1)),
     column_title=title,column_title_gp=grid::gpar(fontsize=font_size))
   # Small vector PDF, same size conventions as save_plot()
-  grDevices::pdf(paste0(prefix,'.pdf'),width=0.45*ncol(mat)+2,height=2.4)
+  pdf_device(paste0(prefix,'.pdf'),width=0.45*ncol(mat)+2,height=2.4)
   ComplexHeatmap::draw(ht); grDevices::dev.off()
 }
 plot_heat(mat,file.path(OUT,'heatmaps','DTU_Disease_vs_Control_Heatmap'),
@@ -109,7 +111,8 @@ plot_volcano <- function(z,nm) {
     guides(color=guide_legend(override.aes=list(size=1.5,alpha=1)))+
     ggrepel::geom_text_repel(data=top,aes(label=label),size=(font_size-2)/.pt,
                              max.overlaps=Inf,box.padding=.2,point.padding=.1,segment.size=.2,
-                             min.segment.length=0,show.legend=FALSE,lineheight=.85)+
+                             min.segment.length=0,show.legend=FALSE,lineheight=.85,
+                             ylim=c(NA,max(d$neglog10p,na.rm=TRUE)))+
     annotate('text',x=-Inf,y=Inf,hjust=-0.1,vjust=1.5,size=(font_size-1)/.pt,
              color=down_color,label=paste0('Decreased: ',ndown))+
     annotate('text',x=Inf,y=Inf,hjust=1.1,vjust=1.5,size=(font_size-1)/.pt,
@@ -119,6 +122,7 @@ plot_volcano <- function(z,nm) {
          x='satuRn effect (log-odds ratio)',
          y=expression(-log[10](italic(p))),color=NULL)+
     scale_x_continuous(limits=c(-cap,cap),breaks=seq(-cap,cap,by=5),expand=expansion(mult=.02))+
+    scale_y_continuous(expand=expansion(mult=c(0.02,0.14)))+
     theme_cwow()
   logmsg('  ',nm,': ',n_capped,' effects beyond +/-',cap,' drawn at boundary')
   base <- file.path(OUT,'volcano',paste0('DTU_volcano_',nm))
@@ -165,7 +169,7 @@ make_upset <- function(sets,basename,title) {
                                 axis_param=list(gp=grid::gpar(fontsize=font_size-1)),
                                 width=grid::unit(1.5,'cm')),
                               column_title=title,column_title_gp=grid::gpar(fontsize=font_size))
-  grDevices::pdf(paste0(basename,'.pdf'),width=4,height=2.6)
+  pdf_device(paste0(basename,'.pdf'),width=4,height=2.6)
   on.exit(grDevices::dev.off(),add=TRUE)
   ComplexHeatmap::draw(ht)
 }
