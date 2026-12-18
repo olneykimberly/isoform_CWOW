@@ -47,3 +47,7 @@ scripts/SQANTI3_with_sr_completion_check/SQANTI3_with_sr_complete_samples.tsv
 .gitignore
 scripts/SQANTI3_with_sr_completion_check/SQANTI3_with_sr_missing_samples.tsv
 Rplots.pdf
+.vscode/extensions.json
+references/*
+scripts/01c_reference_curation/logs/*
+__pycache__/

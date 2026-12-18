@@ -4,12 +4,12 @@
 # Paths, cohort and plot style come from cwow_plot_functions.R.
 
 source('/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R')
-SCENARIO <- 'moderate'
+SCENARIO <- 'fl3_s3'
 COUNT_FILE <- confidence_filter_file('confidence_filtered.counts.tsv.gz', SCENARIO)
 OUT <- file.path(RESULTS_DIR, paste0('Global_Filter_Sensitivity_', RUN_TAG), SCENARIO)
 FL_CUTOFFS <- c(1L, 2L, 5L, 10L, 15L, 20L, 25L)
 SAMPLE_CUTOFFS <- c(1L, 2L, 5L, 10L, 15L, 20L, 25L)
-REFERENCE_FL <- 5L
+REFERENCE_FL <- 10L
 REFERENCE_SAMPLES <- 10L
 # This script reads the counts once, then calculates all 49 combinations efficiently.
 # If memory is limited, set ROW_CHUNK_SIZE lower (e.g. 10000).

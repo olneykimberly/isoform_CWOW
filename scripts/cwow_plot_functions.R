@@ -47,14 +47,26 @@ MANIFEST <- file.path(ISOMATCH_DIR, "manifest_allSamples.txt")
 UNFILTERED_COUNTS <- file.path(ISOMATCH_DIR, "03_qc_results_CWOWSamplesCohort_with_sr",
                                "with_sr_merged_raw_count_matrix_unfiltered.tsv")
 
-# Cohort confidence filter outputs (step not yet ported to with_sr; used by 02d/02e)
+# Cohort confidence filter outputs (01b step 4, 05_ConfidenceFilter.slurm; used by 02d/02e)
 CONFIDENCE_FILTER_DIR <- file.path(ISOMATCH_DIR, "04_confidence_filter_with_sr_n276")
 CONFIDENCE_FILTER_PREFIX <- "CWOW_with_sr_n276"
 # e.g. confidence_filter_file("confidence_filtered.counts.tsv.gz"),
 #      confidence_filter_file("transcript_to_gene.tsv.gz"),
-#      confidence_filter_file("confidence_filtered.gtf.gz", scenario = "stringent")
-confidence_filter_file <- function(type, scenario = "moderate") {
+#      confidence_filter_file("confidence_filtered.gtf.gz", scenario = "fl5_s5")
+confidence_filter_file <- function(type, scenario = "fl3_s3") {
   file.path(CONFIDENCE_FILTER_DIR, scenario, paste0(CONFIDENCE_FILTER_PREFIX, ".", type))
+}
+
+# 01c reference curation (scripts/01c_reference_curation; see its README)
+CURATION_DIR <- file.path(ISOMATCH_DIR, "05_reference_curation_with_sr_n276")
+CURATION_RESULTS <- file.path(RESULTS_DIR, paste0("Reference_Curation_", RUN_TAG))
+# Augmented per-donor metadata written by 03a (RIN, sex, group, PMI, total_FL)
+AUGMENTED_METADATA <- file.path(RESULTS_DIR, paste0("QC_technical_RIN_normalization_CCA_", RUN_TAG),
+                                "CWOW_n276_DTE_metadata_RIN_SMRTcell_RGID_augmented.tsv")
+# Candidate reference files, e.g. candidate_file("moderate", "transcript_to_gene.tsv.gz")
+candidate_file <- function(candidate, type) {
+  file.path(CURATION_DIR, "05_candidates", candidate,
+            paste0(CONFIDENCE_FILTER_PREFIX, ".", candidate, ".", type))
 }
 
 # Merged samples = merge manifest. 01b already requires it to equal the cohort
@@ -266,6 +278,70 @@ scale_fill_category <- function(name = "Structural category", ...) {
   # Legend shows only categories present in the data, in standard order
   scale_fill_manual(values = category_colors, breaks = category_levels,
                     drop = TRUE, name = name, ...)
+}
+scale_color_category <- function(name = "Structural category", ...) {
+  scale_color_manual(values = category_colors, breaks = category_levels,
+                     drop = TRUE, name = name, ...)
+}
+
+# SQANTI3 / IsoMatch category labels (full-splice_match, novel_in_catalog, ...)
+# to the short labels above, as a factor in standard order
+as_category_factor <- function(x) {
+  key <- tolower(gsub("[ _]", "-", trimws(as.character(x))))
+  out <- fcase(key %in% c("full-splice-match", "fsm"), "FSM",
+               key %in% c("incomplete-splice-match", "ism"), "ISM",
+               key %in% c("novel-in-catalog", "nic"), "NIC",
+               key %in% c("novel-not-in-catalog", "nnc"), "NNC",
+               key == "fusion", "Fusion",
+               key == "genic", "Genic",
+               key %in% c("genic-intron", "genic-intronic"), "Genic intron",
+               key == "antisense", "Antisense",
+               key == "intergenic", "Intergenic",
+               key %in% c("morejunctions", "more-junctions"), "More junctions",
+               default = "Other")
+  factor(out, levels = category_levels)
+}
+
+# ============================================================
+# 01c cohort confidence scenarios and candidate references
+# ============================================================
+
+# min FL reads per donor : min donors (same order in every table and figure)
+scenario_levels <- c("unfiltered", "fl2_s2", "fl3_s3", "fl5_s5", "fl3_s10", "fl5_s10", "fl10_s10")
+scenario_labels <- c(unfiltered = "Unfiltered", fl2_s2 = "2 FL x 2", fl3_s3 = "3 FL x 3",
+                     fl5_s5 = "5 FL x 5", fl3_s10 = "3 FL x 10", fl5_s10 = "5 FL x 10",
+                     fl10_s10 = "10 FL x 10")
+scenario_colors <- c("Unfiltered" = "#BDBDBD", "2 FL x 2" = "#C6DBEF", "3 FL x 3" = "#6BAED6",
+                     "5 FL x 5" = "#2171B5", "3 FL x 10" = "#FDAE6B", "5 FL x 10" = "#E6550D",
+                     "10 FL x 10" = "#08306B")
+as_scenario_factor <- function(x) {
+  bad <- setdiff(unique(as.character(x)), names(scenario_labels))
+  if (length(bad)) stop("Unknown scenario: ", paste(bad, collapse = ", "))
+  factor(unname(scenario_labels[as.character(x)]), levels = unname(scenario_labels))
+}
+scale_fill_scenario <- function(name = "Scenario", ...) scale_fill_manual(values = scenario_colors, name = name, ...)
+scale_color_scenario <- function(name = "Scenario", ...) scale_color_manual(values = scenario_colors, name = name, ...)
+
+candidate_levels <- c("permissive", "moderate", "stringent")
+candidate_labels <- c(permissive = "Permissive (3x3)", moderate = "Moderate (5x5)",
+                      stringent = "Stringent (10x10)")
+candidate_colors <- setNames(c("#6BAED6", "#2171B5", "#08306B"), unname(candidate_labels))
+as_candidate_factor <- function(x) {
+  factor(unname(candidate_labels[as.character(x)]), levels = unname(candidate_labels))
+}
+scale_fill_candidate <- function(name = "Reference", ...) scale_fill_manual(values = candidate_colors, name = name, ...)
+scale_color_candidate <- function(name = "Reference", ...) scale_color_manual(values = candidate_colors, name = name, ...)
+
+# Per-donor metadata for 01c figures: sample_id, NPID, group, sex, RIN, PMI, total_FL
+read_cwow_metadata <- function(path = AUGMENTED_METADATA) {
+  m <- fread(path)
+  need <- c("sample_id", "NPID", "group", "sex", "RIN", "PMI", "total_FL")
+  miss <- setdiff(need, names(m))
+  if (length(miss)) stop("Metadata lacks: ", paste(miss, collapse = ", "))
+  m <- m[, ..need]
+  m[, sex := tools::toTitleCase(tolower(trimws(sex)))]
+  if (anyDuplicated(m$NPID)) stop("Duplicate NPID in metadata")
+  m[]
 }
 
 # ============================================================

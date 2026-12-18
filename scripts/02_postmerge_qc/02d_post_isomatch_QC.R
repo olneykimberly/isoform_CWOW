@@ -12,7 +12,7 @@
 
 # ---- User settings ---------------------------------------------------------
 source("/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R")
-SCENARIO <- "moderate" # change to "permissive" or "stringent" if desired
+SCENARIO <- "fl3_s3" # or fl1_s1, fl2_s2, fl5_s5, fl10_s10, fl20_s20 (see 01b_isomatch_merge/05_ConfidenceFilter.slurm)
 
 COUNTS_FILE <- confidence_filter_file("confidence_filtered.counts.tsv.gz", SCENARIO)
 MAP_FILE <- confidence_filter_file("transcript_to_gene.tsv.gz", SCENARIO)

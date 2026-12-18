@@ -68,7 +68,7 @@ suppressPackageStartupMessages({
 
 source("/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R")
 
-SCENARIO <- "moderate"
+SCENARIO <- "fl3_s3"
 
 # with_sr confidence-filtered IsoMatch GTF (paths in cwow_plot_functions.R)
 ISOMATCH_GTF <- confidence_filter_file("confidence_filtered.gtf.gz", SCENARIO)
