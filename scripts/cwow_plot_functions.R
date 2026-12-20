@@ -3,8 +3,10 @@
 # plus plotting style: colors, labels, theme, savers, and figure-assembly
 # helpers for manuscript figures.
 #
-# Usage (after loading ggplot2 / scales):
-#   source("/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW/scripts/cwow_plot_functions.R")
+# Usage (after loading ggplot2 / scales), from anywhere inside the repository:
+#   source(here::here("scripts", "cwow_plot_functions.R"))
+# here::here() finds the repository root (the folder with isoform_CWOW.Rproj), so no
+# absolute paths are needed. Site-specific files (GENCODE, genome) are set below.
 #
 # Optional globals you may set BEFORE sourcing (defaults shown):
 #   font_size <- 8      base font size (pt) for all text
@@ -27,27 +29,41 @@ if (!exists("dpi", inherits = FALSE)) dpi <- 300
 
 # ============================================================
 # Project paths and cohort (SQANTI3 with short-read support, n = 276)
-# Inputs come from the 01b IsoMatch merge (see 01b_isomatch_merge/README.md).
+# results/<NN>_<step> holds the outputs of scripts/<NN>_<step> (see README.md).
 # ============================================================
 
-ROOT <- "/tgen_labs/jfryer/kolney/LBD_CWOW/isoform_CWOW"
+ROOT <- here::here()                           # repository root (contains isoform_CWOW.Rproj)
 RUN_TAG <- "with_sr_n276"                      # suffix for output folders
 RESULTS_DIR <- file.path(ROOT, "results")
-METADATA <- file.path(ROOT, "scripts/CWOW_full_long_read_cohort_n276.csv")
-PREMERGE_DIR <- file.path(ROOT, "scripts/grandcanyon/results")
+METADATA <- file.path(ROOT, "metadata", "CWOW_full_long_read_cohort_n276.csv")
 WITH_SR_CLASS_SUFFIX <- ".sqanti3_with_sr_rescued_classification.txt"
 
-# 01b IsoMatch merge outputs
-ISOMATCH_DIR <- file.path(ROOT, "scripts/isomatch_outputs")
+# Results folder of each workflow step (same number as its scripts/ folder)
+GRANDCANYON_DIR <- file.path(RESULTS_DIR, "02_grandcanyon_discovery")
+PREMERGE_DIR <- file.path(GRANDCANYON_DIR, "grandcanyon_results")   # per-sample GrandCanyon outputs
+PREMERGE_QC_DIR <- file.path(RESULTS_DIR, "03_premerge_qc")
+ISOMATCH_DIR <- file.path(RESULTS_DIR, "04_isomatch_merge")
+POSTMERGE_QC_DIR <- file.path(RESULTS_DIR, "05_postmerge_qc")
+COVARIATE_QC_DIR <- file.path(RESULTS_DIR, "06_covariate_and_filter_qc")
+CURATION_DIR <- file.path(RESULTS_DIR, "07_reference_curation")
+ISOQUANT_DIR <- file.path(RESULTS_DIR, "08_isoquant_discovery")
+DTE_DTU_DIR <- file.path(RESULTS_DIR, "09_oarfish_DTE_DTU")
+
+# Site-specific reference files (edit for your system; same files as scripts/cwow_config.sh)
+GRCH38_DIR <- Sys.getenv("GRCH38_DIR", "/tgen_labs/jfryer/projects/references/human/GRCh38")
+GENCODE_GTF <- file.path(GRCH38_DIR, "gencode.v38.annotation.gtf")
+PRIMARY_FASTA <- file.path(GRCH38_DIR, "GRCh38.primary_assembly.genome.fa")
+
+# 04 IsoMatch merge outputs
 MERGE_DIR <- file.path(ISOMATCH_DIR, "02_out_CWOWSamplesCohort")
 MERGED_GTF <- file.path(MERGE_DIR, "CWOWSamplesCohort.merged.gtf.gz")
 TRACK <- file.path(MERGE_DIR, "CWOWSamplesCohort.track.tsv.gz")
 MANIFEST <- file.path(ISOMATCH_DIR, "manifest_allSamples.txt")
-# Unfiltered FL count matrix from 01b/04_Scalable_PostMergeQC_with_sr.py (OUTPUT_TAG = "with_sr")
+# Unfiltered FL count matrix from 04_isomatch_merge/04_Scalable_PostMergeQC_with_sr.py (OUTPUT_TAG = "with_sr")
 UNFILTERED_COUNTS <- file.path(ISOMATCH_DIR, "03_qc_results_CWOWSamplesCohort_with_sr",
                                "with_sr_merged_raw_count_matrix_unfiltered.tsv")
 
-# Cohort confidence filter outputs (01b step 4, 05_ConfidenceFilter.slurm; used by 02d/02e)
+# Cohort confidence filter outputs (04 step 4, 05_ConfidenceFilter.slurm; used by 05d/05e)
 CONFIDENCE_FILTER_DIR <- file.path(ISOMATCH_DIR, "04_confidence_filter_with_sr_n276")
 CONFIDENCE_FILTER_PREFIX <- "CWOW_with_sr_n276"
 # e.g. confidence_filter_file("confidence_filtered.counts.tsv.gz"),
@@ -57,30 +73,33 @@ confidence_filter_file <- function(type, scenario = "fl3_s3") {
   file.path(CONFIDENCE_FILTER_DIR, scenario, paste0(CONFIDENCE_FILTER_PREFIX, ".", type))
 }
 
-# 01c reference curation (scripts/01c_reference_curation; see its README)
-CURATION_DIR <- file.path(ISOMATCH_DIR, "05_reference_curation_with_sr_n276")
-CURATION_RESULTS <- file.path(RESULTS_DIR, paste0("Reference_Curation_", RUN_TAG))
-# Augmented per-donor metadata written by 03a (RIN, sex, group, PMI, total_FL)
-AUGMENTED_METADATA <- file.path(RESULTS_DIR, paste0("QC_technical_RIN_normalization_CCA_", RUN_TAG),
+# 07 reference curation (scripts/07_reference_curation; see its README).
+# CURATION_DIR holds the data folders (01_par_resolution ... 06_oarfish_pilot); figures go to figures/.
+CURATION_RESULTS <- file.path(CURATION_DIR, "figures")
+# Augmented per-donor metadata written by 06a (RIN, sex, group, PMI, total_FL)
+AUGMENTED_METADATA <- file.path(COVARIATE_QC_DIR, paste0("06a_QC_technical_RIN_normalization_CCA_", RUN_TAG),
                                 "CWOW_n276_DTE_metadata_RIN_SMRTcell_RGID_augmented.tsv")
-# Candidate reference files, e.g. candidate_file("moderate", "transcript_to_gene.tsv.gz")
+# Candidate reference files, e.g. candidate_file("permissive", "transcript_to_gene.tsv.gz").
+# Built by 07 step 08 with structural filter rules v1.1 (CAND_DIR in 07 config.sh);
+# the superseded v1.0 build is kept in 05_candidates/.
+CANDIDATE_DIR <- file.path(CURATION_DIR, "05_candidates_v1.1")
 candidate_file <- function(candidate, type) {
-  file.path(CURATION_DIR, "05_candidates", candidate,
+  file.path(CANDIDATE_DIR, candidate,
             paste0(CONFIDENCE_FILTER_PREFIX, ".", candidate, ".", type))
 }
 
-# Merged samples = merge manifest. 01b already requires it to equal the cohort
+# Merged samples = merge manifest. Step 04 already requires it to equal the cohort
 # list minus skipped_samples.tsv, and to match the tracking file and count matrix.
 if (file.exists(MANIFEST)) {
   EXPECTED_SAMPLE_IDS <- trimws(fread(MANIFEST, header = FALSE, sep = "\t")[[1L]])
   if (anyDuplicated(EXPECTED_SAMPLE_IDS)) stop("Duplicate sample IDs in ", MANIFEST)
 } else {
-  message("Merge manifest not found (run 01b first); EXPECTED_SAMPLE_IDS is empty: ", MANIFEST)
+  message("Merge manifest not found (run step 04 first); EXPECTED_SAMPLE_IDS is empty: ", MANIFEST)
   EXPECTED_SAMPLE_IDS <- character(0)
 }
 EXPECTED_SAMPLES <- length(EXPECTED_SAMPLE_IDS)
 
-# Exact path of a sample's with_sr rescued SQANTI3 classification (same layout as 01b):
+# Exact path of a sample's with_sr rescued SQANTI3 classification (same layout as step 04):
 # <PREMERGE_DIR>/<project>/<project>/rna/isoforms/isoseq/<sample>/<sample><suffix>
 with_sr_classification_path <- function(sample_id) {
   project <- sub("-.*$", "", sample_id)
@@ -119,17 +138,16 @@ oarfish_quant_manifest <- function(reference_name = OARFISH_ISOMATCH_REF,
 }
 
 # ============================================================
-# Differential analysis (04a DTE, 04b satuRn DTU) and downstream 05/06 outputs
+# Differential analysis (09b DTE, 09c satuRn DTU) and downstream 10/11 outputs
 # ============================================================
-# Each 04a run writes an immutable DTE_ROOT/snapshot_<time>/ folder. 05/06 DTE
+# Each 09b run writes an immutable DTE_ROOT/snapshot_<time>/ folder. 10/11 DTE
 # outputs are written INSIDE that snapshot (DTE_with_gene_names/, DTE_Figures/,
-# ...) so results from different runs can never mix. 04b writes DTU_DIR and
+# ...) so results from different runs can never mix. 09c writes DTU_DIR and
 # records the DTE snapshot it used in DTU_DIR/DTE_snapshot_used.txt.
-DTE_ROOT <- file.path(RESULTS_DIR, paste0("DTE_Oarfish_IsoMatchMerge_", RUN_TAG))
-DTU_DIR <- file.path(RESULTS_DIR, paste0("DTU_satuRn_pairwise_prop01_gene5_samples10_", RUN_TAG))
-GENCODE_GTF <- "/tgen_labs/jfryer/projects/references/human/GRCh38/gencode.v38.annotation.gtf"
+DTE_ROOT <- file.path(DTE_DTU_DIR, paste0("09b_DTE_Oarfish_IsoMatchMerge_", RUN_TAG))
+DTU_DIR <- file.path(DTE_DTU_DIR, paste0("09c_DTU_satuRn_pairwise_prop01_gene5_samples10_", RUN_TAG))
 
-# Pairwise disease contrasts (numerator, denominator), tested in 04a and 04b
+# Pairwise disease contrasts (numerator, denominator), tested in 09b and 09c
 DISEASE_COMPARISONS <- list(
   AD_vs_CONTROL     = c("AD", "CONTROL"),
   LBD_S_vs_CONTROL  = c("LBD_S", "CONTROL"),
@@ -161,7 +179,7 @@ comparison_factor <- function(nm) {
 }
 
 # DTE snapshot folder. snapshot = NULL picks the newest snapshot in DTE_ROOT
-# that contains all 'required' files (default: a finished 04a run); otherwise
+# that contains all 'required' files (default: a finished 09b run); otherwise
 # the given folder (full path or "snapshot_<time>") is checked and returned.
 DTE_COMPLETE_FILES <- c("DTE_all_comparisons_summary.tsv", "disease_model_metadata.tsv",
                         "globally_retained_transcripts.tsv.gz", "quant_manifest.tsv")
@@ -172,7 +190,7 @@ dte_snapshot <- function(snapshot = NULL, required = DTE_COMPLETE_FILES) {
     snaps <- snaps[vapply(snaps, function(d) all(file.exists(file.path(d, required))),
                           logical(1))]
     if (!length(snaps)) stop("No complete DTE snapshot in ", DTE_ROOT,
-                             "; run 04_oarfish_DTE_DTU/04a_DTE_Oarfish_IsoMatchMerge.R first")
+                             "; run 09_oarfish_DTE_DTU/09b_DTE_Oarfish_IsoMatchMerge.R first")
     return(snaps[1])
   }
   if (!grepl("/", snapshot)) snapshot <- file.path(DTE_ROOT, snapshot)
@@ -181,11 +199,14 @@ dte_snapshot <- function(snapshot = NULL, required = DTE_COMPLETE_FILES) {
   snapshot
 }
 
-# DTE snapshot that the current 04b satuRn results were built from
+# DTE snapshot that the current 09c satuRn results were built from. The file
+# records an absolute path; if the repository has moved, the same snapshot
+# folder name is looked up in DTE_ROOT.
 dtu_dte_snapshot <- function() {
   f <- file.path(DTU_DIR, "DTE_snapshot_used.txt")
-  if (!file.exists(f)) stop("Missing ", f, "; run 04_oarfish_DTE_DTU/04b_DTU_satuRn_Oarfish_IsoMatchMerge.R")
+  if (!file.exists(f)) stop("Missing ", f, "; run 09_oarfish_DTE_DTU/09c_DTU_satuRn_Oarfish_IsoMatchMerge.R")
   s <- readLines(f, n = 1L)
+  if (!dir.exists(s)) s <- file.path(DTE_ROOT, basename(s))
   if (!dir.exists(s)) stop("DTE snapshot used by DTU no longer exists: ", s)
   s
 }
@@ -303,7 +324,7 @@ as_category_factor <- function(x) {
 }
 
 # ============================================================
-# 01c cohort confidence scenarios and candidate references
+# 07 cohort confidence scenarios and candidate references
 # ============================================================
 
 # min FL reads per donor : min donors (same order in every table and figure)
@@ -332,7 +353,7 @@ as_candidate_factor <- function(x) {
 scale_fill_candidate <- function(name = "Reference", ...) scale_fill_manual(values = candidate_colors, name = name, ...)
 scale_color_candidate <- function(name = "Reference", ...) scale_color_manual(values = candidate_colors, name = name, ...)
 
-# Per-donor metadata for 01c figures: sample_id, NPID, group, sex, RIN, PMI, total_FL
+# Per-donor metadata for 07 figures: sample_id, NPID, group, sex, RIN, PMI, total_FL
 read_cwow_metadata <- function(path = AUGMENTED_METADATA) {
   m <- fread(path)
   need <- c("sample_id", "NPID", "group", "sex", "RIN", "PMI", "total_FL")

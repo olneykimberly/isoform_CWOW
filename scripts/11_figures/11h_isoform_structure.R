@@ -1,0 +1,272 @@
+# Unified | MAPT, SNCA, ITPKB: DTE, abundance, usage, exon structures
+# Run interactively in Posit Workbench; uses fitted DDS, NO DESeq2 refitting.
+# Inputs (one DTE snapshot): 11d ashr tables, 10b annotation, fitted disease DDS,
+# and the with_sr moderate confidence-filtered IsoMatch GTF.
+# Output: <DTE snapshot>/DTE_Figures/isoform_structure_investigation/ (read by
+# 11i_DTE_poster_mean_normalized_counts.R). Paths/style: cwow_plot_functions.R.
+source(here::here('scripts', 'cwow_plot_functions.R'))
+suppressPackageStartupMessages(library(DESeq2))
+SNAPSHOT_NAME <- NULL   # NULL = newest finished 09b snapshot; or 'snapshot_<time>'
+SNAPSHOT <- dte_snapshot(SNAPSHOT_NAME, c(DTE_COMPLETE_FILES,'fitted_disease_dds.rds'))
+ASHR_DIR <- file.path(SNAPSHOT,'DTE_Figures','ashr_shrunken','tables')   # 11d
+ANNOTATION <- file.path(SNAPSHOT,'DTE_with_gene_names','AD_vs_CONTROL','DTE_results_structure_annotated.tsv.gz')   # 10b
+ISO_GTF <- confidence_filter_file('confidence_filtered.gtf.gz')
+OUT <- file.path(SNAPSHOT,'DTE_Figures','isoform_structure_investigation')
+GENES <- c('MAPT','SNCA','ITPKB')
+FDR <- 0.05
+TOP_CONTEXT <- 1L
+MAX_TRACKS <- 18L
+CHUNK_SIZE <- 100000L
+# Introns visually compressed for a paper-style exon schematic; genomic coordinates retained in TSV.
+INTRON_VISUAL_WIDTH <- 60
+EXON_MIN_VISUAL_WIDTH <- 8
+STRUCTURE_COLORS <- c('Primary / not significant'='grey70', 'Significant in LBD'=group_colors[['LBD_S']], 'Significant in AD'=group_colors[['AD']], 'Significant in both'='#F28E2B')
+CMPS <- DISEASE_VS_CONTROL
+GROUPS <- group_levels
+GROUP_LABEL <- group_labels
+cell_text <- (font_size-1)/.pt
+dir.create(OUT,recursive=TRUE,showWarnings=FALSE)
+logit <- function(...) {s<-paste(format(Sys.time(),'%Y-%m-%d %H:%M:%S'),paste0(...,collapse=''),sep=' | ');message(s);cat(s,'\n',file=file.path(OUT,'analysis_log.txt'),append=TRUE)}
+# stem may include a gene subfolder, e.g. 'MAPT/01_abundance_ranked'
+plot_save <- function(p,stem,w=3.2,h=2.6) save_plot(p,basename(stem),width=w,height=h,out_dir=file.path(OUT,dirname(stem)))
+for(p in c(ANNOTATION,ISO_GTF,ASHR_DIR))if(!file.exists(p))stop('Missing input: ',p,'\nRun 10b and 11d for this snapshot (and the with_sr confidence filter) first.')
+
+# Gene symbols and transcript IDs from the same annotation used for DTE.
+ah <- names(fread(ANNOTATION,nrows=0))
+idcol <- intersect(c('transcript_id','merged_isoform_id'),ah)[1]
+symcol <- intersect(c('gene_name','gencode_gene_name','gene_symbol'),ah)[1]
+if(is.na(idcol)||is.na(symcol))stop('Annotation lacks transcript or gene symbol columns: ',paste(ah,collapse=', '))
+extras <- intersect(c('structural_category','structural_class','class_code','gencode_transcript_id','associated_transcript','annotation_status'),ah)
+a <- fread(ANNOTATION,select=unique(c(idcol,symcol,extras)))
+setnames(a,c(idcol,symcol),c('transcript_id','gene_name'))
+a <- unique(a[gene_name %in% GENES]);if(!nrow(a))stop('No requested genes in annotation')
+if(anyDuplicated(a$transcript_id)){
+ fwrite(a[duplicated(transcript_id)|duplicated(transcript_id,fromLast=TRUE)],file.path(OUT,'ambiguous_annotations.tsv'),sep='\t')
+ stop('Ambiguous transcript annotations: see ambiguous_annotations.tsv')
+}
+logit('Annotated models: ',paste(a[,paste0(gene_name,'=',.N),by=gene_name]$V1,collapse=', '))
+
+# Load shrunken LFCs and original DESeq2 padj. Never infer significance from ashr alone.
+read_cmp <- function(cmp) {
+ f <- file.path(ASHR_DIR,paste0(cmp,'_DTE_ashr_shrunken.tsv.gz'))
+ if(!file.exists(f))stop('Missing required disease-vs-control contrast: ',f)
+ h <- names(fread(f,nrows=0)); req <- c('transcript_id','padj','log2FC_shrunken')
+ if(!all(req %in% h))stop('Missing required columns in ',f)
+ d <- fread(f,select=intersect(c(req,'baseMean','log2FoldChange'),h))
+ d <- d[transcript_id %in% a$transcript_id];d[,comparison:=cmp];d
+}
+res <- rbindlist(lapply(CMPS,read_cmp),fill=TRUE)
+if(!nrow(res))stop('No matching results')
+res <- merge(res,a,by='transcript_id',all.x=TRUE)
+res[,significant:=is.finite(padj)&padj<FDR]
+res[,direction:=fifelse(!significant,'Not significant',fifelse(log2FC_shrunken>0,'Up','Down'))]
+# Distinguish significance by disease, irrespective of effect direction.
+sig_class <- res[significant == TRUE, .(
+  AD_sig = any(comparison == 'AD_vs_CONTROL'),
+  LBD_sig = any(comparison %in% c('LBD_S_vs_CONTROL','LBD_AS_vs_CONTROL','LBD_ATS_vs_CONTROL'))
+), by=.(gene_name, transcript_id)]
+sig_class[,structure_class:=fcase(AD_sig & LBD_sig, 'Significant in both',
+  LBD_sig, 'Significant in LBD', AD_sig, 'Significant in AD',
+  default='Primary / not significant')]
+# Per-gene DTE tables are written below.
+
+# Read normalized counts for all annotated models present in the fitted disease DDS.
+dds <- readRDS(file.path(SNAPSHOT,'fitted_disease_dds.rds'))
+if(!'group' %in% names(SummarizedExperiment::colData(dds)))stop('DDS lacks group column')
+ids <- intersect(a$transcript_id,rownames(dds))
+if(!length(ids))stop('No annotation IDs found in DDS')
+mat <- counts(dds[ids,,drop=FALSE],normalized=TRUE)
+long <- as.data.table(as.table(mat));setnames(long,c('V1','V2','N'),c('transcript_id','sample_id','normalized_count'))
+meta <- data.table(sample_id=colnames(dds),group=as.character(SummarizedExperiment::colData(dds)$group))
+long <- merge(long,meta,by='sample_id');long <- merge(long,a[,.(transcript_id,gene_name)],by='transcript_id')
+long[,gene_total:=sum(normalized_count),by=.(gene_name,sample_id)]
+long[,usage_pct:=fifelse(gene_total>0,100*normalized_count/gene_total,NA_real_)]
+long[,rank_in_sample:=frank(-normalized_count,ties.method='min'),by=.(gene_name,sample_id)]
+# Per-gene sample tables are written below.
+rank <- long[,.(mean_count=mean(normalized_count),mean_usage_pct=if(all(is.na(usage_pct)))NA_real_ else mean(usage_pct,na.rm=TRUE),pct_samples_detected=100*mean(normalized_count>0)),by=.(gene_name,transcript_id)]
+rank[,abundance_rank:=frank(-mean_count,ties.method='min'),by=gene_name]
+rank <- merge(rank,a,by=c('gene_name','transcript_id'),all.x=TRUE)
+rank[,sig_any:=transcript_id %in% res[significant==TRUE,transcript_id]]
+rank[,sig_LBD_up:=transcript_id %in% res[significant==TRUE & log2FC_shrunken>0 & grepl('^LBD_',comparison),transcript_id]]
+rank[,sig_LBD_down:=transcript_id %in% res[significant==TRUE & log2FC_shrunken<0 & grepl('^LBD_',comparison),transcript_id]]
+setorder(rank,gene_name,abundance_rank)
+# Per-gene abundance tables are written below.
+bygrp <- long[,.(mean_count=mean(normalized_count),mean_usage_pct=if(all(is.na(usage_pct)))NA_real_ else mean(usage_pct,na.rm=TRUE)),by=.(gene_name,transcript_id,group)]
+bygrp[,rank_within_group:=frank(-mean_count,ties.method='min'),by=.(gene_name,group)]
+# Per-gene group summaries are written below.
+
+# GTF exon reader: stream the ~10 million lines once for PRIMARY and significant DTE transcripts only.
+selected <- rbindlist(lapply(GENES,function(g){
+ r <- rank[gene_name==g];s <- unique(c(res[gene_name==g & significant==TRUE,transcript_id],head(r[order(abundance_rank),transcript_id],TOP_CONTEXT)))
+ data.table(gene_name=g,transcript_id=s)
+}))
+selected <- unique(selected)
+# Per-gene selected transcripts are written below.
+getattr <- function(x,key){m<-regexec(paste0('(?:^|;)[[:space:]]*',key,'[[:space:]]+"([^"]+)"'),x,perl=TRUE);v<-regmatches(x,m);vapply(v,function(z)if(length(z)>1)z[2] else NA_character_,character(1))}
+read_exons <- function(path,wanted){
+ con <- if(grepl('\\.gz$',path))gzfile(path,'rt') else file(path,'rt')
+ on.exit(close(con),add=TRUE)
+ out <- list();n<-0L;total<-0L
+ repeat{
+  lines<-readLines(con,n=CHUNK_SIZE,warn=FALSE);if(!length(lines))break
+  total<-total+length(lines)
+  lines<-lines[!startsWith(lines,'#') & grepl('\texon\t',lines,fixed=TRUE)]
+  if(!length(lines))next
+  # One vectorized extraction, avoiding an expensive scan per requested transcript.
+  ids_in_chunk <- sub('.*transcript_id[[:space:]]+"([^"]+)".*','\\1',lines,perl=TRUE)
+  lines <- lines[ids_in_chunk %in% wanted]
+  if(!length(lines))next
+  f<-strsplit(lines,'\t',fixed=TRUE);f<-f[lengths(f)>=9]
+  if(!length(f))next
+  z<-data.table(seqnames=vapply(f,`[`,character(1),1),start=as.integer(vapply(f,`[`,character(1),4)),end=as.integer(vapply(f,`[`,character(1),5)),strand=vapply(f,`[`,character(1),7),attributes=vapply(f,`[`,character(1),9))
+  z[,transcript_id:=getattr(attributes,'transcript_id')];z<-z[transcript_id %in% wanted];z[,attributes:=NULL]
+  if(nrow(z)){n<-n+1L;out[[n]]<-z}
+ }
+ logit('GTF lines scanned: ',total)
+ if(!length(out))return(data.table())
+ unique(rbindlist(out))
+}
+exons <- read_exons(ISO_GTF,selected$transcript_id)
+if(!nrow(exons))stop('No matching exon features in GTF')
+exons <- merge(exons,selected,by='transcript_id',all.x=TRUE)
+# Per-gene exon coordinates are written below.
+
+# Structural descriptions are evidence-based: exon counts, termini and junction patterns,
+# NOT automatic claims of novelty, UTRs, CDS, or splice-junction canonicality.
+exons[,exon_width:=end-start+1L]
+struct <- exons[,.(n_exons=.N,spliced_length_bp=sum(exon_width),genomic_start=min(start),genomic_end=max(end),strand=paste(unique(strand),collapse=','),chromosome=paste(unique(seqnames),collapse=',')),by=.(gene_name,transcript_id)]
+struct <- merge(struct,rank[,.(gene_name,transcript_id,abundance_rank,mean_count,mean_usage_pct,sig_any,sig_LBD_up,sig_LBD_down)],by=c('gene_name','transcript_id'),all.x=TRUE)
+# Per-gene structure summaries are written below.
+
+# Shared intron-compressed coordinate mapping per gene, preserving exon order and relative
+# exon lengths but deliberately NOT representing genomic distance. Labels make this explicit.
+compress_gene <- function(z){
+ intervals <- unique(z[,.(start,end)]);setorder(intervals,start,end)
+ # Merge overlapping exon spans into shared genomic blocks for comparable tracks.
+ merged <- list();cur_s<-intervals$start[1];cur_e<-intervals$end[1]
+ for(i in if(nrow(intervals)>1L) 2L:nrow(intervals) else integer(0)){
+  if(intervals$start[i]<=cur_e+1L)cur_e<-max(cur_e,intervals$end[i])
+  else {merged[[length(merged)+1L]]<-c(cur_s,cur_e);cur_s<-intervals$start[i];cur_e<-intervals$end[i]}
+ }
+ merged[[length(merged)+1L]]<-c(cur_s,cur_e)
+ blocks<-rbindlist(lapply(merged,function(x)data.table(start=x[1],end=x[2])))
+ blocks[,width:=pmax(EXON_MIN_VISUAL_WIDTH,end-start+1)]
+ blocks[,vis_start:=c(0, head(cumsum(width+INTRON_VISUAL_WIDTH), -1L))]
+ blocks[,vis_end:=vis_start+width]
+ map_pos <- function(v){vapply(v,function(x){
+  k<-which(blocks$start<=x & blocks$end>=x)
+  if(length(k))return(blocks$vis_start[k[1]]+(x-blocks$start[k[1]])*blocks$width[k[1]]/(blocks$end[k[1]]-blocks$start[k[1]]+1))
+  left<-which(blocks$end<x);right<-which(blocks$start>x)
+  if(!length(left))return(blocks$vis_start[1])
+  if(!length(right))return(blocks$vis_end[nrow(blocks)])
+  j<-max(left);h<-min(right)
+  blocks$vis_end[j]+(x-blocks$end[j])/(blocks$start[h]-blocks$end[j])*(blocks$vis_start[h]-blocks$vis_end[j])
+ },numeric(1))}
+ z[,vis_start:=map_pos(start)];z[,vis_end:=map_pos(end)]
+ z[vis_end-vis_start<1,vis_end:=vis_start+1]
+ list(exons=z,blocks=blocks)
+}
+
+for(gene in GENES){
+ gd <- file.path(OUT,gene);dir.create(gd,recursive=TRUE,showWarnings=FALSE)
+ r <- copy(rank[gene_name==gene]);if(!nrow(r))next
+ logit(gene,': ',nrow(r),' modeled isoforms; ',sum(r$sig_any),' significant; ',sum(r$sig_LBD_up),' LBD-upregulated')
+ rr<-copy(res[gene_name==gene]);fwrite(rr,file.path(gd,'DTE_disease_vs_control.tsv'),sep='\t')
+ fwrite(long[gene_name==gene],file.path(gd,'normalized_counts_per_sample.tsv.gz'),sep='\t')
+ fwrite(r,file.path(gd,'transcript_abundance_ranks.tsv'),sep='\t')
+ fwrite(bygrp[gene_name==gene],file.path(gd,'group_mean_expression_and_usage.tsv'),sep='\t')
+ fwrite(merge(selected[gene_name==gene],sig_class[gene_name==gene],by=c('gene_name','transcript_id'),all.x=TRUE),file.path(gd,'selected_transcripts.tsv'),sep='\t')
+ fwrite(exons[gene_name==gene],file.path(gd,'selected_exon_coordinates.tsv'),sep='\t')
+ fwrite(struct[gene_name==gene],file.path(gd,'selected_structure_summary.tsv'),sep='\t')
+ # Rank figure highlights LBD-upregulated, other significant, and nonsignificant models.
+ r[,status:=fifelse(sig_LBD_up,'Significant LBD up',fifelse(sig_any,'Other significant DTE','Not significant'))]
+ r[,iso:=factor(transcript_id,levels=rev(r[order(abundance_rank),transcript_id]))]
+ p<-ggplot(r,aes(iso,mean_count,fill=status))+geom_col()+coord_flip()+
+  scale_fill_manual(values=c('Significant LBD up'=up_color,'Other significant DTE'=down_color,'Not significant'='grey75'))+
+  labs(title=paste(gene,'transcript abundance'),x=NULL,y='Mean normalized count',fill=NULL)+
+  theme_cwow()+theme(panel.grid.major.y=element_blank())
+ plot_save(p,file.path(gene,'01_abundance_ranked'),w=3.6,h=0.11*nrow(r)+1)
+ # DTE heatmap, only disease-versus-control; four rows, human-readable labels.
+ sig<-unique(rr[significant==TRUE,transcript_id])
+ if(length(sig)){
+  sig <- r[transcript_id %in% sig][order(abundance_rank),transcript_id]
+  z<-copy(rr[transcript_id %in% sig]);z[,comparison_label:=factor(GROUP_LABEL[sub('_vs_CONTROL$','',comparison)],levels=rev(unname(GROUP_LABEL[c('AD','LBD_S','LBD_AS','LBD_ATS')])))]
+  z[,transcript_id:=factor(transcript_id,levels=sig)]
+  z[,mark:=ifelse(significant,'*','')]
+  p<-ggplot(z,aes(transcript_id,comparison_label,fill=log2FC_shrunken))+
+   geom_tile(color='white',linewidth=0.5)+geom_text(aes(label=mark),size=cell_text)+
+   scale_fill_gradient2(low=down_color,mid='white',high=up_color,midpoint=0,na.value='grey90')+
+   labs(title=paste(gene,'significant DTE isoforms'),x=NULL,y=NULL,fill='Shrunken\nlog2FC')+
+   theme_cwow()+theme_rotate_x(45)+theme(panel.grid=element_blank(),legend.position='right')
+  plot_save(p,file.path(gene,'02_DTE_disease_vs_control_heatmap'),w=0.25*length(sig)+2,h=2.2)
+ }
+ bg<-copy(bygrp[gene_name==gene]);bg[,group:=factor(group,levels=GROUPS,labels=unname(GROUP_LABEL[GROUPS]))]
+ bg[,transcript_id:=factor(transcript_id,levels=rev(r[order(abundance_rank),transcript_id]))]
+ p<-ggplot(bg,aes(group,transcript_id,fill=mean_usage_pct))+geom_tile(color='white')+
+  scale_fill_gradient(low='white',high=down_color,na.value='grey85')+
+  labs(title=paste(gene,'isoform usage by group'),x=NULL,y=NULL,fill='Usage (%)')+
+  theme_cwow()+theme_rotate_x(30)+theme(panel.grid=element_blank(),legend.position='right')
+ plot_save(p,file.path(gene,'03_isoform_usage_all_transcripts'),w=3.2,h=0.11*nrow(r)+1)
+ e<-copy(exons[gene_name==gene]);if(!nrow(e)){logit('WARNING no exon models: ',gene);next}
+ mapped<-compress_gene(e);e<-mapped$exons
+ fwrite(e,file.path(gd,'exons_with_compressed_coordinates.tsv'),sep='\t')
+ tracks<-unique(selected[gene_name==gene,transcript_id]);tracks<-tracks[tracks %in% e$transcript_id]
+ tracks<-tracks[order(match(tracks,r$transcript_id))]
+ # Average normalized transcript expression (arithmetic mean across donors in each group),
+ # exactly the same isoforms and order as genomic structure diagrams.
+ expr <- copy(bygrp[gene_name==gene & transcript_id %in% tracks])
+ expr[,group_label:=factor(GROUP_LABEL[group],levels=unname(GROUP_LABEL[GROUPS]))]
+ expr[,transcript_id:=factor(transcript_id,levels=rev(tracks))]
+ fwrite(expr,file.path(gd,'selected_transcripts_mean_expression_by_group.tsv'),sep='\t')
+ pexpr<-ggplot(expr,aes(group_label,transcript_id,fill=mean_count))+
+  geom_tile(color='white',linewidth=.6)+
+  geom_text(aes(label=sprintf('%.1f',mean_count)),size=cell_text)+
+  scale_fill_gradient(low='white',high=down_color,trans='sqrt',na.value='grey90')+
+  labs(title=paste(gene,'mean isoform expression'),x=NULL,y=NULL,fill='Mean normalized\ncount')+
+  theme_cwow()+theme(legend.position='none',panel.grid=element_blank())
+ plot_save(pexpr,file.path(gene,'06_selected_transcripts_mean_expression_heatmap'),w=3.4,h=0.15*length(tracks)+0.8)
+ # Selected-only usage heatmap: percentages computed against ALL modeled gene transcripts.
+ use <- copy(bygrp[gene_name==gene & transcript_id %in% tracks])
+ use[,group_label:=factor(GROUP_LABEL[group],levels=unname(GROUP_LABEL[GROUPS]))]
+ use[,transcript_id:=factor(transcript_id,levels=rev(tracks))]
+ p_use <- ggplot(use,aes(group_label,transcript_id,fill=mean_usage_pct))+
+  geom_tile(color='white',linewidth=.6)+
+  geom_text(aes(label=ifelse(is.na(mean_usage_pct),'',sprintf('%.2f',mean_usage_pct))),size=cell_text)+
+  scale_fill_gradient(low='white',high=down_color,na.value='grey90')+
+  labs(title=paste(gene,'selected isoform usage'),x=NULL,y=NULL,fill='Mean usage (%)')+
+  theme_cwow()+theme_rotate_x(35)+theme(panel.grid=element_blank(),legend.position='right')
+ plot_save(p_use,file.path(gene,'07_selected_transcripts_usage_heatmap'),w=3.6,h=0.15*length(tracks)+1)
+
+ pages<-split(tracks,ceiling(seq_along(tracks)/MAX_TRACKS))
+ for(k in seq_along(pages)){
+  zz<-copy(e[transcript_id %in% pages[[k]]]);zz[,track:=match(transcript_id,rev(pages[[k]]))]
+  lines<-zz[,.(xmin=min(vis_start),xmax=max(vis_end),track=track[1]),by=transcript_id]
+  zz <- merge(zz, sig_class[gene_name==gene,.(transcript_id,structure_class)],by='transcript_id',all.x=TRUE,sort=FALSE)
+  zz[is.na(structure_class),structure_class:='Primary / not significant']
+  p<-ggplot()+geom_segment(data=lines,aes(x=xmin,xend=xmax,y=track,yend=track),linewidth=.3,color='grey45')+
+   geom_rect(data=zz,aes(xmin=vis_start,xmax=vis_end,ymin=track-.3,ymax=track+.3,fill=structure_class),color='black',linewidth=.1)+
+   scale_fill_manual(values=STRUCTURE_COLORS,drop=FALSE)+
+   scale_y_continuous(breaks=seq_along(pages[[k]]),labels=rev(pages[[k]]),expand=expansion(add=.6))+
+   labs(title=paste(gene,'exon structure atlas'),x='Relative exon structure (introns compressed)',y=NULL,fill=NULL)+
+   theme_cwow()+theme(panel.grid.major.y=element_blank())
+  plot_save(p,file.path(gene,sprintf('04_exon_structure_atlas_page_%02d',k)),w=5,h=0.18*length(pages[[k]])+1)
+ }
+ # Genomic coordinate plot, to preserve exact locus context for structural comparisons.
+ for(k in seq_along(pages)){
+  zz<-copy(exons[gene_name==gene & transcript_id %in% pages[[k]]]);zz[,track:=match(transcript_id,rev(pages[[k]]))]
+  line<-zz[,.(xmin=min(start),xmax=max(end),track=track[1]),by=transcript_id]
+  zz <- merge(zz, sig_class[gene_name==gene,.(transcript_id,structure_class)],by='transcript_id',all.x=TRUE,sort=FALSE)
+  zz[is.na(structure_class),structure_class:='Primary / not significant']
+  p<-ggplot()+geom_segment(data=line,aes(x=xmin,xend=xmax,y=track,yend=track),color='grey45')+
+   geom_rect(data=zz,aes(xmin=start,xmax=end,ymin=track-.3,ymax=track+.3,fill=structure_class),color='black',linewidth=.1)+
+   scale_fill_manual(values=STRUCTURE_COLORS,drop=FALSE)+
+   scale_y_continuous(breaks=seq_along(pages[[k]]),labels=rev(pages[[k]]))+
+   scale_x_continuous(labels=scales::label_comma())+
+   labs(title=paste(gene,'exon structures | genomic scale'),x='Genomic coordinate (bp)',y=NULL,fill=NULL)+
+   theme_cwow()+theme(panel.grid.major.y=element_blank(),legend.position='bottom')
+  plot_save(p,file.path(gene,sprintf('05_genomic_structure_page_%02d',k)),w=5,h=0.18*length(pages[[k]])+1)
+ }
+}
+logit('DONE: ',OUT)
+logit('NOTE: GTF-only structural plots do not establish splice novelty, CDS changes, or UTR differences versus GENCODE.')
+logit('NOTE: very large shrunken LFCs in low-abundance transcripts warrant raw-count and detection checks.')
