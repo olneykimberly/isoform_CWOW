@@ -26,7 +26,7 @@ cd "${SLURM_SUBMIT_DIR:-$(dirname "$(readlink -f "$0")")}"   # submit from scrip
 mkdir -p logs
 # Paths for the Python script (repository-relative and site-specific): ../cwow_config.sh
 source ../cwow_config.sh
-export GC_DIR GC_RESULTS ISO XY_LEGACY_FASTA GENCODE_GTF
+export GC_DIR GC_RESULTS ISO XY_FASTA GENCODE_GTF
 
 echo "[$(date)] Starting Post-Merge QC Analysis on using ${SLURM_CPUS_PER_TASK} threads..."
 

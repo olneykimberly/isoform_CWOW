@@ -6,7 +6,7 @@
 |---|---|---|
 | Discovery | per donor: isoseq cluster2 → pbmm2 → collapse → SQANTI3 filter/rescue | all donors pooled in one IsoQuant 4.2.0 run, guided by GENCODE v38 |
 | Reads | delivered FLNC `*.hifi.u.bam` | the same files |
-| Genome | XX / **XY legacy** (distal chrY masked) | XX / **XY chrY-PAR-masked** (only PAR1 and PAR2 masked) |
+| Genome | XX / **XY chrY-PAR-masked** (only PAR1 and PAR2 masked) | the same |
 | Short reads | SQANTI3 junction support | STAR BAMs correct splice sites inside IsoQuant (`--illumina_bam`), **plus** the same cohort junction support in 06 |
 | Curation | fl3_s3 + structural filter v1.1 | the **same** SQANTI3 evidence and the **same** rules (`../07_reference_curation/07_StructuralFilter.py`) |
 
@@ -28,15 +28,13 @@ The comparison produces three things:
 
 * **One experiment, all donors.** Counts are per donor (`labels` = `sample_id`). IsoQuant's `--use_replicas` requires each novel isoform to be supported by ≥ 2 donors.
 * **Sex-matched alignment (03):**
-  * Females are aligned to `XX_FASTA` and males to `XY_PARMASKED_FASTA`, so male-specific distal chrY genes (KDM5D, EIF1AY, …) can be discovered.
+  * Females are aligned to `XX_FASTA` and males to `XY_FASTA`, so male-specific distal chrY genes (KDM5D, EIF1AY, …) can be discovered.
   * IsoQuant itself reads the unmasked primary assembly. All three genomes have the same contigs, and 01 checks this.
   * The minimap2 settings copy IsoQuant 4.2.0's own: index `-k15 -w5`; `-ax splice:hq -uf -Y --MD --junc-bed <GENCODE BED12>`, with no secondary alignments.
   * Each BAM must hold primary + unmapped records = input reads.
 * **IsoQuant (04)** runs with `--data_type pacbio_ccs --fl_data --stranded forward --analysis quantification transcript_discovery --sqanti_output --check_canonical --counts_format matrix`. The cohort is split into 12 chromosome chunks (`--process_only_chr`), which 05 concatenates and checks for unique IDs.
 * **Short reads:**
-  * `STAR_BAM_DIR` points to the original TGen run (`starAligned_SCC`).
-  * The male BAMs there were aligned to the XY legacy genome, which affects only chrY splice correction.
-  * After 01 has run, set `SHORT_READ_MANIFEST` in `config.sh` to 01's `donor_STAR_bams_XYv2.tsv` and re-run 01_PrepareInputs.
+  * `SHORT_READ_MANIFEST` is 01's `donor_STAR_bams.tsv`: males aligned to the XY genome, females to XX.
   * `IQ_USE_SHORT_READS=0` turns short-read correction off.
 * **Matching arms (07):**
   * Multi-exon models match by identical intron chain; mono-exon models by ≥ 50 % reciprocal overlap on the same strand.
@@ -102,6 +100,6 @@ done
 | `04_novel_qc/<set>/` | SQANTI3 and structural-filter results (07 format) |
 | `05_catalog_comparison/<set>/` | `novel_comparison.tsv.gz`, `catalog_validation.tsv.gz`, `high_confidence_novel.tsv`, `candidates_to_add.gtf`, summaries |
 
-The shared references (minimap2 indexes, junction BED, IsoQuant DB, env versions) are in `references/cwow_reference_curation/isoquant/`. The XY minimap2 index keeps its on-disk name, `GRCh38_YPARsmasked_XY_v2.splice_k15w5.mmi`.
+The shared references (minimap2 indexes, junction BED, IsoQuant DB, env versions) are in `references/cwow_reference_curation/isoquant/`. The XY minimap2 index is `GRCh38_YPARsmasked_XY.splice_k15w5.mmi`.
 
 **Status (2026-12-20).** Steps 00 and 01 are done. Steps 05 and 07 were tested on IsoQuant's toy data and stand-in files. Steps 02–04 and 06 have not run yet.

@@ -106,7 +106,7 @@ def main():
     p.add_argument("--expected-cohort", type=int, default=276)
     p.add_argument("--no-short-reads", action="store_true")
     p.add_argument("--short-read-manifest", default="",
-                   help="01 donor_STAR_bams_XYv2.tsv (sample_id, star_bam, genome); overrides --star-bam-dir/pattern")
+                   help="01 donor_STAR_bams.tsv (sample_id, star_bam, genome); overrides --star-bam-dir/pattern")
     p.add_argument("--outdir", required=True, type=Path)
     a = p.parse_args()
     a.outdir.mkdir(parents=True, exist_ok=True)

@@ -3,8 +3,6 @@
 
 The maskChrY.py script was last updated and ran Nov 30, 2021. The file GRCh38_Ymasked_XX.fa was generated.
 
-The maskPARY.sh script was last updated and ran Nov 30, 2021. The file GRCh38_YPARsmasked_XY.fa was generated.
-
 The human annotation file, gencode.v38.annotation.gtf.gz, was downloaded Nov 30, 2021. 
 It's the annotation for GRCh38.p13.
 It contains the comprehensive gene annotation on the reference chromosomes only and is the main annotation file for most users.

@@ -22,6 +22,10 @@ slurm-*
 **/logs/*
 !**/logs/.gitkeep
 
+# ---- Snakemake run state (.snakemake/) and rule logs (logs/<build>/, matched above). The workflow
+#      code, config/ (manifests) and workflow/envs/ are tracked.
+.snakemake/
+
 # ---- R, Python, editors, OS
 .Rproj.user/
 .Rhistory
@@ -30,6 +34,5 @@ slurm-*
 Rplots.pdf
 __pycache__/
 *.pyc
-.snakemake/
 .DS_Store
 .vscode/extensions.json

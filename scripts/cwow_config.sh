@@ -10,7 +10,7 @@
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 RESULTS=${ROOT}/results
 COHORT_CSV=${ROOT}/metadata/CWOW_full_long_read_cohort_n276.csv    # cohort sample sheet (276 donors)
-STAR_SJ_DIR=${ROOT}/STAR_SJ                                        # per-donor STAR SJ.out.tab (input to step 02)
+STAR_SJ_DIR=${ROOT}/STAR_SJ                                        # every donor's STAR SJ.out.tab, <NPID>_STAR_<XX|XY>.bamSJ.out.tab
 REF_DIR=${ROOT}/references/cwow_reference_curation                 # references built by step 07 (not in git)
 
 # Results folder of each step; the number matches the scripts/ folder
@@ -35,13 +35,10 @@ ADAPTERS=${ADAPTERS:-/tgen_labs/jfryer/projects/references/adapters.fa}         
 PRIMARY_FASTA=${GRCH38_DIR}/GRCh38.primary_assembly.genome.fa   # GENCODE GRCh38 primary assembly, unmasked
 GENCODE_GTF=${GRCH38_DIR}/gencode.v38.annotation.gtf
 # Sex-specific genomes, identical to PRIMARY_FASTA except on chrY (scripts/00_reference_genome/README.md)
-XX_FASTA=${GRCH38_DIR}/GRCh38_Ymasked_XX.fa                     # XX: all of chrY masked
-XY_LEGACY_FASTA=${GRCH38_DIR}/GRCh38_YPARsmasked_XY.fa          # XY legacy (line-number masking): chrY PAR1 NOT
-                                                                #   masked, chrY:15,223,921-end masked. Used by 02 and 04.
-XY_PARMASKED_FASTA=${GRCH38_DIR}/GRCh38_YPARsmasked_XY_v2.fa    # XY chrY-PAR-masked: only chrY PAR1 + PAR2 masked,
-                                                                #   by coordinate (built by 00). On-disk name kept for now.
-STAR_INDEX_XX=${GRCH38_DIR}/GRCh38_Ymasked_XX_STAR              # STAR index of XX_FASTA (original bulk RNA-seq run)
-STAR_INDEX_XY_PARMASKED=${GRCH38_DIR}/GRCh38_YPARsmasked_XY_v2_STAR   # STAR index of XY_PARMASKED_FASTA (built by 01)
+XX_FASTA=${GRCH38_DIR}/GRCh38_Ymasked_XX.fa                     # XX (females): all of chrY masked
+XY_FASTA=${GRCH38_DIR}/GRCh38_YPARsmasked_XY.fa                 # XY (males): only chrY PAR1 + PAR2 masked, by coordinate (00)
+STAR_INDEX_XX=${GRCH38_DIR}/GRCh38_Ymasked_XX_STAR              # STAR index of XX_FASTA
+STAR_INDEX_XY=${GRCH38_DIR}/GRCh38_YPARsmasked_XY_STAR          # STAR index of XY_FASTA (01 step 02)
 # GRCh38 pseudoautosomal regions, 1-based inclusive (Ensembl/UCSC)
 PAR1_X="chrX:10001-2781479";       PAR1_Y="chrY:10001-2781479"
 PAR2_X="chrX:155701383-156030895"; PAR2_Y="chrY:56887903-57217415"

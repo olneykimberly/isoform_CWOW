@@ -10,7 +10,7 @@
 #SBATCH --time=8:00:00
 # Step 02: STAR 2.7.10a index of a sex-specific genome with GENCODE v38 splice junctions, written
 # next to the FASTA (GRCH38_DIR). Built once; an existing index is never overwritten.
-#   sbatch 02_BuildSTARIndex.slurm                        XY chrY-PAR-masked (males): XY_PARMASKED_FASTA
+#   sbatch 02_BuildSTARIndex.slurm                        XY chrY-PAR-masked (males): XY_FASTA
 #   GENOME=XX sbatch 02_BuildSTARIndex.slurm              XX chrY-masked (females): only on a new system;
 #                                                         the original XX index (STAR_INDEX_XX) exists here
 set -euo pipefail
@@ -18,7 +18,7 @@ cd "${SLURM_SUBMIT_DIR:-$(dirname "$(readlink -f "$0")")}" && source ./config.sh
 activate_env "${ENV_RA}"
 CPUS=${SLURM_CPUS_PER_TASK:-16}
 case ${GENOME:-XY} in
-  XY) FASTA=${XY_PARMASKED_FASTA}; INDEX=${STAR_INDEX_XY_PARMASKED} ;;
+  XY) FASTA=${XY_FASTA}; INDEX=${STAR_INDEX_XY} ;;
   XX) FASTA=${XX_FASTA};           INDEX=${STAR_INDEX_XX} ;;
   *)  echo "GENOME must be XY or XX" >&2; exit 1 ;;
 esac

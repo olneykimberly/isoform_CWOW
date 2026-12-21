@@ -9,7 +9,7 @@
 * `grandcanyon_results/.../<sample>.sqanti3_with_sr_rescued.gtf` and `..._classification.txt`;
 * `SQANTI3_with_sr_completion_check/SQANTI3_with_sr_all_samples.tsv`.
 
-The merge uses `XY_LEGACY_FASTA` (`gffread -g`, `isomatch --ref-fa`) and `GENCODE_GTF`.
+The merge uses `XY_FASTA` (`gffread -g`, `isomatch --ref-fa`) and `GENCODE_GTF`.
 
 ## Run order
 
@@ -67,4 +67,4 @@ git clone https://github.com/zhengxinchang/isomatch.git && cd isomatch
 conda install -c conda-forge rust -y && cargo install --path .    # or the v0.6.2 release binary
 ```
 
-The SLURM scripts activate `isomatch_qc_env` and add `~/.cargo/bin` to `PATH`. The earlier merge without short-read support (274 donors) is kept in `../legacy/isomatch_merge_without_sr_n274/` and `results/legacy_without_sr_n274/`.
+The SLURM scripts activate `isomatch_qc_env` and add `~/.cargo/bin` to `PATH`.

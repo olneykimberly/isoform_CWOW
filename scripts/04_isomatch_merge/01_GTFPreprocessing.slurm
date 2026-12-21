@@ -25,7 +25,7 @@ mkdir -p logs
 # ------------------------------------------------------------------------------
 export PATH="${HOME}/.cargo/bin:${PATH}"
 
-REF_FA="${XY_LEGACY_FASTA}"   # genome of the original run; chrX/autosomes identical in all CWOW genomes
+REF_FA="${XY_FASTA}"   # XY genome; chrX/autosomes identical in all CWOW genomes
 # Sample list: tab-separated with a header; sample IDs are read from the column
 # named SAMPLE_COL and must be full sample IDs (e.g. CWOW_NA99167-LBD-S).
 # The with_sr completion table lists every cohort sample.

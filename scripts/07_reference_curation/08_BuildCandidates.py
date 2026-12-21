@@ -87,7 +87,8 @@ def load_y_supplement(gtf, fa, genes_tsv, max_n, log):
     nfail = {t for t in tx if st[t][1] / st[t][0] > max_n}
     if nfail:
         log.warning("chrY supplement: %d transcripts exceed the N fraction; excluded", len(nfail))
-    df = pd.DataFrame.from_dict(tx, orient="index")
+    # explicit columns: the supplement is empty with the chrY-PAR-masked XY genome
+    df = pd.DataFrame.from_dict(tx, orient="index", columns=["gene_id", "start", "end", "strand"])
     df["gene_name"] = df.gene_id.map(genes.gene_name)
     df["length"] = [st[t][0] for t in df.index]
     df = df.drop(index=list(nfail))

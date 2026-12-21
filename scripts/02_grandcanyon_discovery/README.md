@@ -5,7 +5,7 @@
 For each donor, GrandCanyon runs:
 
 1. `isoseq cluster2`;
-2. `pbmm2` alignment to the **sex-matched genome** (XX for females, XY legacy for males);
+2. `pbmm2` alignment to the **sex-matched genome** (XX for females, XY chrY-PAR-masked for males);
 3. `isoseq collapse`;
 4. **SQANTI3 6.0.1** QC with the donor's STAR short-read junctions (`STAR_SJ/<NPID>_STAR_<XX|XY>.bamSJ.out.tab`), refTSS v3.1 and the polyA motif list;
 5. SQANTI3 rules filter and rescue;
@@ -36,7 +36,7 @@ cd scripts/02_grandcanyon_discovery
 source ../cwow_config.sh
 python3 01_create_grandcanyon_jsons.py --cohort-csv "$COHORT_CSV" --fastq-to-json fastq_to_json.py \
   --template grandcanyon_template.json --bam-base "$LONG_READ_BAM_DIR" --output-dir "$GC_JSONS" \
-  --results-base "$GC_RESULTS" --male-reference "$XY_LEGACY_FASTA" --female-reference "$XX_FASTA" \
+  --results-base "$GC_RESULTS" --male-reference "$XY_FASTA" --female-reference "$XX_FASTA" \
   --gtf "$GENCODE_GTF" --sj-root "$STAR_SJ_DIR" --account YOUR_SLURM_ACCOUNT --dry-run
 Rscript 02_check_SQANTI3_with_sr_completion.R
 bash 03_check_SMRTcell_read_groups.sh
@@ -46,7 +46,7 @@ bash 03_check_SMRTcell_read_groups.sh
 
 * the cohort sheet;
 * `LONG_READ_BAM_DIR/**/*.hifi.u.bam`;
-* `XX_FASTA`, `XY_LEGACY_FASTA` and `GENCODE_GTF` (from `GRCH38_DIR`);
+* `XX_FASTA`, `XY_FASTA` and `GENCODE_GTF` (from `GRCH38_DIR`);
 * `STAR_SJ/` (the original short-read run, 276 files).
 
 ## Outputs (`results/02_grandcanyon_discovery/`)

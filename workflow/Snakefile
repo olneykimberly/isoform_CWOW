@@ -1,0 +1,81 @@
+# CWOW long-read isoform workflow (Snakemake >= 9). Run from the repository root:
+#   snakemake --profile workflow/profiles/slurm -n            dry run of everything
+#   snakemake --profile workflow/profiles/slurm <target>      one stage (targets below)
+# See README.md, "Running the workflow".
+
+from snakemake.utils import min_version
+
+min_version("9.0")
+
+
+configfile: "config/config.yaml"
+
+
+include: "rules/common.smk"
+include: "rules/references.smk"
+include: "rules/short_reads.smk"
+include: "rules/discovery.smk"
+include: "rules/merge.smk"
+include: "rules/curation.smk"
+include: "rules/isoquant.smk"
+include: "rules/quantification.smk"
+
+
+localrules: all, references, short_reads, discovery, merge, reference, isoquant, quantify
+
+
+rule all:
+    """Everything: per-donor discovery -> merge -> curated reference -> IsoQuant cross-check -> counts."""
+    input:
+        rules.discovery_complete.output,
+        rules.confidence_filter.output,
+        rules.curation_provenance.output,
+        rules.build_candidates.output,
+        rules.isoquant_compare.output,
+        rules.count_matrices.output,
+
+
+rule references:
+    """Reference checks and the in-repository indexes (minimap2, IsoQuant gene DB, junction BED)."""
+    input:
+        rules.check_references.output,
+        list(MMI.values()),
+        GENEDB,
+        JUNC_BED,
+
+
+rule short_reads:
+    """Step 01: re-align the sr_source=realign donors; manifest of every donor's STAR BAM / SJ file."""
+    input:
+        rules.sr_manifest.output,
+
+
+rule discovery:
+    """Step 02: every donor's discovery, validated and linked into this build's view."""
+    input:
+        rules.discovery_complete.output,
+
+
+rule merge:
+    """Step 04: IsoMatch merge, post-merge QC, confidence filter."""
+    input:
+        rules.confidence_filter.output,
+
+
+rule reference:
+    """Step 07: curated candidate transcriptome(s)."""
+    input:
+        rules.build_candidates.output,
+        rules.curation_provenance.output,
+
+
+rule isoquant:
+    """Step 08: IsoQuant cross-validation against the candidate."""
+    input:
+        rules.isoquant_compare.output,
+
+
+rule quantify:
+    """Oarfish quantification and count matrices (input to the step 09 R scripts)."""
+    input:
+        rules.count_matrices.output,

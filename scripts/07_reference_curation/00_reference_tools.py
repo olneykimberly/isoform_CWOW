@@ -230,7 +230,9 @@ def combine_sj(a):
         f = junction_file_for(s, a.premerge_dir)
         if not Path(f).is_file():
             raise FileNotFoundError(f"{s}: {f}")
-        genome_tag = "XX" if f.endswith("_XX.bamSJ.out.tab") else ("XY" if f.endswith("_XY.bamSJ.out.tab") else "?")
+        # <NPID>_STAR_<tag>.bamSJ.out.tab; tag XX or XY
+        tag = Path(f).name.rsplit("_STAR_", 1)[-1].split(".", 1)[0]
+        genome_tag = tag if tag in ("XX", "XY") else "?"
         files.append({"sample_id": s, "sex": sex[s], "sj_file": f, "star_genome": genome_tag})
     fm = pd.DataFrame(files)
     if fm["sj_file"].duplicated().any():

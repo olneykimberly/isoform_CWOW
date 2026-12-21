@@ -1,0 +1,97 @@
+# Snakemake 9 profile for the TGen Gemini SLURM cluster (snakemake-executor-plugin-slurm 2.8).
+# Snakemake itself runs on a login / Posit node and submits one SLURM job per rule instance;
+# no rule calls sbatch. Resources are those of the stand-alone SLURM scripts (scripts/NN_*/*.slurm);
+# rules without one there carry an estimate, marked "est.".
+executor: slurm
+# Like the stand-alone SLURM scripts (no #SBATCH --account): sbatch uses your default account.
+# To charge a specific account instead, delete this line and add slurm_account: <name> under
+# default-resources (list yours: sacctmgr show assoc user=$USER format=account%30).
+slurm-no-account: true
+jobs: 100                      # SLURM jobs queued or running at once
+latency-wait: 120              # network file system
+retries: 1                     # resubmit a failed job once (e.g. node failure)
+rerun-incomplete: true
+keep-going: true               # independent jobs continue when one fails
+printshellcmds: true
+show-failed-logs: true
+software-deployment-method:
+  - conda                      # add apptainer (--sdm conda apptainer) only for discovery_source=snakemake
+conda-prefix: /tgen_labs/jfryer/kolney/tools/snakemake_conda_envs     # only for workflow/envs/*.yaml
+apptainer-args: "--bind /tgen_labs,/home/tgenref,/scratch"
+# Rule groups: many small per-donor jobs share one SLURM job
+group-components:
+  - validate_discovery=40
+  - merge_sort_gtf=40
+
+default-resources:
+  slurm_partition: compute
+  cpus_per_task: 1
+  mem_mb: 4000
+  runtime: 60                  # minutes
+
+# Limits across all running jobs (as the SLURM arrays' %N throttles)
+resources:
+  sra_download: 10             # 03_DownloadSRA: --array=...%10
+  star_align: 20               # 04_TrimAlign:   --array=...%20
+  iq_align: 40                 # 03_AlignDonor:  --array=...%40
+
+set-threads:
+  star_index: 16
+  sr_trim_align: 16
+  minimap2_index: 8
+  isoquant_genedb: 8
+  disc_cluster2: 20            # GrandCanyon --num-threads 20
+  disc_pbmm2: 20
+  disc_sqanti3: 20             # GrandCanyon cpus=20
+  isomatch_merge: 8
+  postmerge_qc: 8
+  confidence_filter: 4
+  cohort_sqanti3: 16
+  isoquant_align: 16
+  isoquant_chunk: 32
+  isoquant_novel_sqanti3: 16
+  oarfish_index: 16
+  oarfish_quant: 16
+
+set-resources:
+  check_references: {mem_mb: 8000, runtime: 30}                      # est.
+  xy_parmasked_genome: {cpus_per_task: 2, mem_mb: 16000, runtime: 120}
+  star_index: {mem_mb: 96000, runtime: 480}
+  sr_download: {cpus_per_task: 8, mem_mb: 16000, runtime: 240, sra_download: 1}
+  sr_trim_align: {mem_mb: 64000, runtime: 1440, star_align: 1}
+  minimap2_index: {mem_mb: 48000, runtime: 240}
+  isoquant_genedb: {mem_mb: 48000, runtime: 240}
+  junction_bed: {mem_mb: 8000, runtime: 30}                          # est.
+  sqanti3_container_check: {mem_mb: 4000, runtime: 30}               # est.
+  disc_stage_reads: {mem_mb: 4000, runtime: 120}                     # est.
+  disc_cluster2: {mem_mb: 64000, runtime: 1440}                      # est.
+  disc_pbmm2: {mem_mb: 64000, runtime: 720}                          # est.
+  disc_collapse: {mem_mb: 32000, runtime: 720}                       # est.
+  disc_sqanti3: {mem_mb: 128000, runtime: 2880}                      # est.
+  validate_discovery: {mem_mb: 8000, runtime: 30}                    # est., per donor
+  merge_sort_gtf: {mem_mb: 4000, runtime: 30}                        # est., per donor
+  isomatch_merge: {mem_mb: 72000, runtime: 720}
+  postmerge_qc: {mem_mb: 120000, runtime: 300}
+  confidence_filter: {mem_mb: 64000, runtime: 90}
+  polyasite_bed: {cpus_per_task: 2, mem_mb: 24000, runtime: 240}
+  genome_report: {cpus_per_task: 2, mem_mb: 24000, runtime: 240}
+  chrY_supplement: {cpus_per_task: 2, mem_mb: 24000, runtime: 240}
+  cohort_junctions: {cpus_per_task: 2, mem_mb: 24000, runtime: 240}
+  curation_provenance: {cpus_per_task: 2, mem_mb: 8000, runtime: 240}
+  par_resolution: {cpus_per_task: 2, mem_mb: 32000, runtime: 240}
+  scenario_evaluation: {cpus_per_task: 2, mem_mb: 32000, runtime: 240}
+  sqanti3_inputs: {cpus_per_task: 2, mem_mb: 32000, runtime: 240}
+  cohort_sqanti3: {mem_mb: 128000, runtime: 2880}
+  structural_filter: {cpus_per_task: 2, mem_mb: 64000, runtime: 240}
+  composition_check: {cpus_per_task: 2, mem_mb: 64000, runtime: 240}
+  build_candidates: {cpus_per_task: 2, mem_mb: 48000, runtime: 360}
+  isoquant_align: {mem_mb: 48000, runtime: 720, iq_align: 1}
+  isoquant_prepare: {mem_mb: 8000, runtime: 60}                      # est.
+  isoquant_chunk: {mem_mb: 192000, runtime: 2880}
+  isoquant_combine: {cpus_per_task: 2, mem_mb: 64000, runtime: 240}
+  isoquant_novel_sqanti3: {mem_mb: 96000, runtime: 1440}
+  isoquant_novel_filter: {cpus_per_task: 2, mem_mb: 64000, runtime: 240}
+  isoquant_compare: {cpus_per_task: 2, mem_mb: 64000, runtime: 360}
+  oarfish_index: {mem_mb: 64000, runtime: 360}
+  oarfish_quant: {mem_mb: 96000, runtime: 2880}
+  count_matrices: {cpus_per_task: 2, mem_mb: 64000, runtime: 120}    # est.

@@ -1,0 +1,165 @@
+# CWOW long-read isoform workflow: Snakemake configuration.
+# Relative paths are relative to the repository root (run Snakemake from there).
+# Every parameter below is copied from the step scripts (scripts/NN_*/config.sh and the SLURM
+# scripts); changing one changes the analysis. scripts/cwow_config.sh holds the same site paths for
+# the stand-alone SLURM scripts.
+
+# ------------------------------------------------------------------ build
+# A build is one complete set of cohort-level outputs (merge -> reference -> quantification).
+# Cohort-level outputs go to results/NN_*/<build>/; per-donor outputs are shared between builds
+# because their path names the genome they were made with.
+build: chrYPARmasked_n276
+
+samples: config/samples.tsv          # one row per donor (workflow/scripts/make_sample_manifest.py)
+smrt_cells: config/smrt_cells.tsv    # one row per SMRT-cell uBAM (sequencing level)
+expected_smrt_cells_per_donor: 2
+
+# ------------------------------------------------------------------ site (edit for another system)
+site:
+  grch38_dir: /tgen_labs/jfryer/projects/references/human/GRCh38   # genomes, GENCODE, STAR indexes
+  long_read_bam_dir: /tgen_labs/jfryer/cores/tgen                  # delivered PacBio *.hifi.u.bam
+  bulkrna_dir: /tgen_labs/jfryer/kolney/LBD_CWOW/bulkRNA           # short-read project (step 01 outputs)
+  adapters: /tgen_labs/jfryer/projects/references/adapters.fa      # bbduk adapters (TGen TruSeq file)
+  tools_dir: /tgen_labs/jfryer/kolney/tools                        # SQANTI3 6.0.1 source + data
+  isomatch: /home/kolney/.cargo/bin/isomatch                        # IsoMatch 0.6.2 (cargo build)
+  scratch: /scratch/{user}                                          # node-local scratch; {user} = $USER
+
+# Shared references are READ-ONLY inputs by default. Set true only on a new system, to let the
+# workflow build the XY genome and the STAR indexes (rules in workflow/rules/references.smk).
+build_shared_references: false
+
+# ------------------------------------------------------------------ genomes and annotation
+# GENCODE release 38, GRCh38.p13 primary assembly (file names inside site.grch38_dir).
+reference:
+  primary_fasta: GRCh38.primary_assembly.genome.fa     # unmasked: cohort SQANTI3, transcript sequences
+  gtf: gencode.v38.annotation.gtf                      # one annotation for both sexes
+
+# Sex chromosome complement -> genome, indexes and file tags. The ONLY place this mapping is defined.
+sex_chromosome_references:
+  XX:   # all of chrY masked
+    label: XX_chrYmasked
+    fasta: GRCh38_Ymasked_XX.fa
+    star_index: GRCh38_Ymasked_XX_STAR
+    star_tag: XX                         # <NPID>_STAR_<tag>... file names (original run and step 01)
+    minimap2_index: references/cwow_reference_curation/isoquant/GRCh38_Ymasked_XX.splice_k15w5.mmi
+    oarfish_index_set: XX                # catalog without chrY transcripts
+  XY:   # only chrY PAR1 + PAR2 masked
+    label: XY_chrYPARmasked
+    fasta: GRCh38_YPARsmasked_XY.fa
+    star_index: GRCh38_YPARsmasked_XY_STAR
+    star_tag: XY
+    minimap2_index: references/cwow_reference_curation/isoquant/GRCh38_YPARsmasked_XY.splice_k15w5.mmi
+    oarfish_index_set: XY                # full catalog (+ chrY GENCODE supplement, empty for this genome)
+
+# Existing per-donor outputs that samples.tsv may reuse (sr_source / discovery_source), and the
+# genome they were made with. A donor may reuse one only if it matches the donor's genome label above.
+reusable_sources:
+  original: XX_chrYmasked               # 2021 TGen STAR run (STAR_SJ/, starAligned_SCC)
+  grandcanyon_existing: XX_chrYmasked   # GrandCanyon run of 2026 (grandcanyon_results/)
+
+# GRCh38 pseudoautosomal regions, 1-based inclusive
+par:
+  PAR1_X: "chrX:10001-2781479"
+  PAR1_Y: "chrY:10001-2781479"
+  PAR2_X: "chrX:155701383-156030895"
+  PAR2_Y: "chrY:56887903-57217415"
+chrY_distal: "chrY:15223921-56887902"   # male-specific Yq up to PAR2: every male's discovery must have a model here
+
+# ------------------------------------------------------------------ 01 short reads
+# Step 01 runs its own scripts (03_DownloadSRA.slurm, 04_TrimAlign.slurm) unchanged, so its
+# parameters (bbduk, STAR, Picard, keep/delete FASTQ) and output folders are read from
+# scripts/01_short_read_alignment/config.sh, the single place they are defined.
+short_reads:
+  step_config: scripts/01_short_read_alignment/config.sh
+  sra_runs: metadata/CWOW_n276_short_read_SRA_runs.tsv
+  # ENA file report of PRJNA1023207 saved on 2026-12-20 (URLs, MD5s): frozen so that a re-run
+  # downloads exactly the files checked then. Delete the entry to query ENA again.
+  ena_report: "{bulkrna_dir}/realign_XY/00_samples/ENA_PRJNA1023207_filereport.tsv"
+
+# ------------------------------------------------------------------ 02 per-donor discovery
+discovery:
+  # discovery_source=snakemake: the GrandCanyon RNA isoform tasks, same commands and tool builds
+  outdir: results/02_grandcanyon_discovery/snakemake
+  # GrandCanyon (Jetstream) outputs and JSONs of all donors, one folder each:
+  #   discovery_source=grandcanyon_existing: the earlier run (XX donors only)
+  #   discovery_source=grandcanyon_rerun: the XY donors' run, launched by hand from the JSONs written here
+  grandcanyon_existing: results/02_grandcanyon_discovery/grandcanyon_results
+  grandcanyon_rerun: results/02_grandcanyon_discovery/grandcanyon_results
+  grandcanyon_jsons: results/02_grandcanyon_discovery/grandcanyon_jsons
+  grandcanyon_rerun_jsons: results/02_grandcanyon_discovery/grandcanyon_jsons
+  pbmm2_args: "--preset ISOSEQ --sort"
+  collapse_args: "--do-not-collapse-extra-5exons"
+  collapse_threads: 1                  # GrandCanyon ran collapse with --num-threads 1
+  sqanti3:
+    # TGen container used by GrandCanyon (reports SQANTI3 6.0.1). Private registry: give a local
+    # .sif path (e.g. from `apptainer pull` with TGen credentials).
+    container: "docker://ghcr.io/tgen/containers/sqanti3:6.0.2"
+    resources_dir: /home/tgenref/homo_sapiens/grch38_hg38/hg38tgen/tool_resources/sqanti3
+    gff3: human_tappas_gencode_annotation_file.gff3
+    cage_peak: human.refTSS_v3.1.hg38.bed
+    polyA_motif_list: mouse_and_human.polyA_motif.txt
+    expected_version: "6.0.1"
+  min_transcripts: 1000                # a donor with fewer rescued models fails validation
+
+# ------------------------------------------------------------------ 04 merge (IsoMatch 0.6.2)
+merge:
+  cohort_name: CWOWSamplesCohort       # 04_Scalable_PostMergeQC_with_sr.py expects this name
+  reference: XY                        # genome given to gffread/isomatch: the XY genome of this build
+  tss_wobble: 150
+  tes_wobble: 150
+  prefix: CWOW_with_sr_n276
+  confidence_scenarios: ["fl1_s1:1:1", "fl2_s2:2:2", "fl3_s3:3:3", "fl5_s5:5:5", "fl10_s10:10:10", "fl20_s20:20:20"]
+
+# ------------------------------------------------------------------ 07 reference curation
+curation:
+  prefix: CWOW_with_sr_n276
+  scenarios: ["fl2_s2:2:2", "fl3_s3:3:3", "fl5_s5:5:5", "fl3_s10:3:10", "fl5_s10:5:10", "fl10_s10:10:10"]
+  sqanti3_scenario: fl3_s3             # decision 2026-12-18
+  check_scenario: fl10_s10             # composition check; only for candidates stricter than fl3_s3
+  smoke_n: 20000
+  candidates: ["permissive:fl3_s3"]
+  isomatch_wobble: 150
+  max_n_fraction: 0.01
+  filter_rules: scripts/07_reference_curation/structural_filter_rules.json
+  filter_version: v1.1                 # folder suffix; the rules file records its own version
+  y_supplement_types: "protein_coding,lncRNA,transcribed_unprocessed_pseudogene,transcribed_processed_pseudogene"
+  y_supplement_min_hidden: 0.5
+  sqanti3_src: "{tools_dir}/sqanti3_v6.0.1_src/SQANTI3-6.0.1"
+  evidence_dir: references/cwow_reference_curation/evidence    # shared by all builds
+  reftss_src: "{tools_dir}/sqanti3/data/ref_TSS_annotation/human.refTSS_v3.1.hg38.bed"
+  polya_motif_src: "{tools_dir}/sqanti3/data/polyA_motifs/mouse_and_human.polyA_motif.txt"
+  polyasite_url: https://polyasite.unibas.ch/download/atlas/2.0/GRCh38.96/atlas.clusters.2.0.GRCh38.96.bed.gz
+
+# ------------------------------------------------------------------ 08 IsoQuant (cross-validation arm)
+isoquant:
+  ref_dir: references/cwow_reference_curation/isoquant
+  args: "--data_type pacbio_ccs --fl_data --stranded forward --analysis quantification transcript_discovery --sqanti_output --check_canonical --counts_format matrix"
+  mm2_index_args: "-k 15 -w 5"
+  mm2_map_args: "-a -x splice:hq -uf --secondary=no -Y --MD"
+  n_chunks: 12
+  use_short_reads: true
+  compare_candidate: permissive
+
+# ------------------------------------------------------------------ 09 quantification (Oarfish 0.10.3)
+quantification:
+  candidate: permissive
+  oarfish_args: "--seq-tech pac-bio-hifi --filter-group no-filters --model-coverage"
+
+# ------------------------------------------------------------------ software
+# Existing named conda environments (versions in README, "Software and versions"; exported specs
+# in workflow/envs/). On another system, replace a name by the path of its .yaml file.
+conda_envs:
+  short_reads: star_realign_v2         # STAR 2.7.10a, bbmap 38.90, Picard 2.26.10, samtools 1.25
+  python: isomatch_qc_env              # Python 3.10, pandas 2.3.3, gffread 0.12.9
+  sra_tools: workflow/envs/sra_tools.yaml   # SRA Toolkit 3.1.1 (vdb-validate, fasterq-dump), pigz 2.8
+  sqanti3: sqanti3_v6.0.1              # cohort SQANTI3 6.0.1 (+ minimap2 2.31, samtools 1.24)
+  oarfish: oarfish_env                 # Oarfish 0.10.3, samtools 1.24
+  isoquant: isoquant_v4.2.0            # IsoQuant 4.2.0, minimap2 2.31, samtools 1.25
+# Step 02 (native mode): the exact bioconda builds inside GrandCanyon's biocontainers
+grandcanyon_envs:
+  isoseq: workflow/envs/gc_isoseq.yaml     # isoseq 26.2.0 + pbtk 3.5.0
+  pbmm2: workflow/envs/gc_pbmm2.yaml       # pbmm2 26.2.99
+grandcanyon_containers:
+  isoseq: docker://quay.io/biocontainers/isoseq:26.2.0--h9ee0642_0
+  pbmm2: docker://quay.io/biocontainers/pbmm2:26.2.99--h9ee0642_0
+  pbtk: docker://quay.io/biocontainers/pbtk:3.5.0--h9ee0642_0

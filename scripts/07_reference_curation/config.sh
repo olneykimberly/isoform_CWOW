@@ -31,9 +31,9 @@ PILOT_DIR=${CUR}/06_oarfish_pilot
 LOG_DIR=${SCRIPT_DIR}/logs
 
 # ---------------------------------------------------------------- references
-# Genomes and GENCODE are defined in ../cwow_config.sh (PRIMARY_FASTA, XX_FASTA, XY_LEGACY_FASTA,
-# XY_PARMASKED_FASTA, GENCODE_GTF). The discovery genomes of step 02:
-ORIG_XY_FASTA=${XY_LEGACY_FASTA}                                 # used for donor discovery (males)
+# Genomes and GENCODE are defined in ../cwow_config.sh (PRIMARY_FASTA, XX_FASTA, XY_FASTA,
+# GENCODE_GTF). The discovery genomes of step 02:
+ORIG_XY_FASTA=${XY_FASTA}                                        # used for donor discovery (males)
 ORIG_XX_FASTA=${XX_FASTA}                                        # used for donor discovery (females)
 # Genome for cohort SQANTI3 QC and transcript-sequence extraction: the UNMASKED primary
 # assembly. Sex chromosomes are handled at the transcript level instead of by genome masking:
@@ -45,9 +45,9 @@ ORIG_XX_FASTA=${XX_FASTA}                                        # used for dono
 # (md5 checked 2026-12-18); only chrY differs.
 REF_FASTA=${PRIMARY_FASTA}
 
-# chrY genes hidden from discovery: ORIG_XY_FASTA is all N from chrY:15,223,921 to the end
-# (line-number masking), so KDM5D, EIF1AY, TXLNGY, ... could not be discovered. Their GENCODE
-# models are added to the XY index only, flagged source=gencode_supplement (built by 00b).
+# chrY genes hidden from discovery by masking in ORIG_XY_FASTA (expected none: only the PARs are
+# masked, and PAR genes are represented on chrX). Any GENCODE models found are added to the XY
+# index only, flagged source=gencode_supplement (built by 00b).
 Y_SUPP_DIR=${REF_DIR}/chrY_supplement
 Y_SUPP_GTF=${Y_SUPP_DIR}/gencode_v38_chrY_discovery_masked.gtf
 Y_SUPP_FA=${Y_SUPP_DIR}/gencode_v38_chrY_discovery_masked.transcripts.fa

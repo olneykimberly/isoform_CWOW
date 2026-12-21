@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """CWOW 07 step 02: resolve chrY pseudoautosomal (PAR) transcripts in the IsoMatch merge.
 
-Why: male donors were aligned to GRCh38_YPARsmasked_XY.fa, whose chrY PAR1 was NOT masked
-(masking was applied by FASTA line number), so male PAR1 reads were split between chrX and
-chrY and IsoMatch produced chrY PAR1 copies of chrX PAR1 transcripts. Female donors (Y fully
-masked) contribute only chrX copies. The final reference represents PARs on chrX only.
+Why: the final reference represents PARs on chrX only. Both genomes mask the chrY PARs (XY:
+PARs only; XX: all of chrY), so no chrY PAR transcript is expected; this step is a check that
+moves any that appear to chrX.
 
 For every chrY transcript lying fully inside PAR1 or PAR2, its exons are moved to the
 equivalent chrX coordinates (PAR1: identical coordinates; PAR2: fixed offset) and compared

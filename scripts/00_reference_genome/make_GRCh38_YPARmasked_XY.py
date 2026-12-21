@@ -2,10 +2,7 @@
 """Build a GRCh38 male (XY) reference with ONLY the chrY pseudoautosomal regions hard-masked,
 by genomic COORDINATE, and verify it.
 
-Why: the existing GRCh38_YPARsmasked_XY.fa was made by maskPARY.sh, which used `sed` LINE
-addresses (and non-GRCh38 coordinates) as if they were base positions. Result: chrY PAR1 was
-left unmasked and all of chrY from 15,223,921 bp to the end (male-specific genes such as KDM5D,
-EIF1AY, TXLNGY, plus PAR2) became N. This script masks exactly:
+This script masks exactly:
 
     chrY PAR1  10,001 - 2,781,479      (GRCh38, 1-based inclusive)
     chrY PAR2  56,887,903 - 57,217,415
@@ -23,13 +20,12 @@ Checks (written to <out>.build_report.json):
     identical to the input
   - chrY PAR1 and PAR2 are 100% N; chrY non-PAR N content equals the input's (nothing extra lost)
   - optional --compare: per-contig MD5 and chrY region N fractions of other genomes (e.g. the
-    old XY and the XX genome), to document the differences
+    XX genome), to document the differences
 
 Usage:
   python make_GRCh38_YPARmasked_XY.py --input GRCh38.primary_assembly.genome.fa \\
-      --out GRCh38_YPARsmasked_XY_v2.fa \\
-      --compare XY_legacy_linemasked=GRCh38_YPARsmasked_XY.fa --compare XX_Ymasked=GRCh38_Ymasked_XX.fa
-  (the output name above is the on-disk name used by CWOW: XY_PARMASKED_FASTA in scripts/cwow_config.sh)
+      --out GRCh38_YPARsmasked_XY.fa --compare XX_Ymasked=GRCh38_Ymasked_XX.fa
+  (XY_FASTA in scripts/cwow_config.sh)
 Then index: samtools faidx <out>; samtools dict <out> -o <out without .fa>.dict
 """
 import argparse

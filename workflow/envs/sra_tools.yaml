@@ -1,0 +1,8 @@
+# Step 01 download: SRA Toolkit (vdb-validate, fasterq-dump) and pigz
+channels:
+  - conda-forge
+  - bioconda
+  - nodefaults
+dependencies:
+  - sra-tools=3.1.1
+  - pigz=2.8

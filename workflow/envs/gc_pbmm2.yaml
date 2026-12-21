@@ -1,0 +1,9 @@
+# Step 02 (discovery_source=snakemake): the bioconda build inside GrandCanyon's biocontainer
+# quay.io/biocontainers/pbmm2:26.2.99--h9ee0642_0 (Jetstream 2026 run).
+name: cwow_gc_pbmm2
+channels:
+  - conda-forge
+  - bioconda
+  - nodefaults
+dependencies:
+  - bioconda::pbmm2=26.2.99=h9ee0642_0

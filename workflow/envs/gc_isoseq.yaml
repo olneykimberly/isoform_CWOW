@@ -1,0 +1,10 @@
+# Step 02 (discovery_source=snakemake): the bioconda builds inside GrandCanyon's biocontainers
+# quay.io/biocontainers/isoseq:26.2.0--h9ee0642_0 and pbtk:3.5.0--h9ee0642_0 (Jetstream 2026 run).
+name: cwow_gc_isoseq
+channels:
+  - conda-forge
+  - bioconda
+  - nodefaults
+dependencies:
+  - bioconda::isoseq=26.2.0=h9ee0642_0
+  - bioconda::pbtk=3.5.0=h9ee0642_0

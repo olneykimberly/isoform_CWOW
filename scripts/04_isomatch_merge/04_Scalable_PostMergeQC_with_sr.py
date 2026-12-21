@@ -54,8 +54,9 @@ COHORT_SAMPLE_LIST = (
 COHORT_SAMPLE_COL = "sample_id"
 SKIPPED_SAMPLES_TSV = POSTMERGE_BASE_DIR / "skipped_samples.tsv"
 
-# Reference files (genome of the original run; chrX/autosomes identical in all CWOW genomes)
-REF_FASTA = Path(os.environ["XY_LEGACY_FASTA"])
+# Reference files: the XY genome (chrX/autosomes identical in all CWOW genomes).
+# MERGE_REF_FASTA (set by the Snakemake workflow) names the genome of the merge being checked.
+REF_FASTA = Path(os.environ.get("MERGE_REF_FASTA") or os.environ["XY_FASTA"])
 REF_GTF = Path(os.environ["GENCODE_GTF"])
 
 

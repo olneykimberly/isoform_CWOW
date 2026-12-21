@@ -29,22 +29,18 @@ IQ_REF=${REF_DIR}/isoquant                  # minimap2 indexes, GENCODE junction
 # PAR2 masked by coordinate; scripts/00_reference_genome), so chrY genes such as KDM5D, EIF1AY
 # and TXLNGY can be discovered and PAR reads go to chrX.
 # IsoQuant itself reads REF_FASTA (unmasked primary assembly; same 194 contigs and lengths).
-# XX_FASTA is defined in ../cwow_config.sh.
-XY_FASTA=${XY_PARMASKED_FASTA}
+# XX_FASTA and XY_FASTA are defined in ../cwow_config.sh.
 MMI_XX=${IQ_REF}/GRCh38_Ymasked_XX.splice_k15w5.mmi
-MMI_XY=${IQ_REF}/GRCh38_YPARsmasked_XY_v2.splice_k15w5.mmi   # index of XY_PARMASKED_FASTA (on-disk name kept)
+MMI_XY=${IQ_REF}/GRCh38_YPARsmasked_XY.splice_k15w5.mmi      # index of XY_FASTA
 JUNC_BED=${IQ_REF}/gencode.v38.annotation.junctions.bed12
 GENEDB=${IQ_REF}/gencode.v38.annotation.isoquant.db     # built by 02 (task 3)
 
 # ---------------------------------------------------------------- short reads
 # Sorted, indexed STAR BAMs of the same donors (bulk RNA-seq). IsoQuant uses them only to
-# correct long-read splice sites (--illumina_bam / yaml "illumina bam"). Male BAMs were aligned
-# to the legacy XY genome (distal chrY masked, PAR1 unmasked); only chrY corrections are affected.
-# After scripts/01_short_read_alignment has run, set SHORT_READ_MANIFEST to its manifest
-# (males re-aligned to the chrY-PAR-masked XY genome, females unchanged) and re-run 01:
-#   SHORT_READ_MANIFEST=${BULKRNA_DIR}/realign_XY_v2/03_summary/donor_STAR_bams_XYv2.tsv
-SHORT_READ_MANIFEST=""                      # empty: STAR_BAM_DIR + STAR_BAM_PATTERN (original BAMs)
-STAR_BAM_DIR=${BULKRNA_DIR}/starAligned_SCC  # original STAR BAMs (all 276 donors)
+# correct long-read splice sites (--illumina_bam / yaml "illumina bam"). The manifest of
+# scripts/01_short_read_alignment (05) lists every donor's BAM: males on the XY genome, females on XX.
+SHORT_READ_MANIFEST=${BULKRNA_DIR}/realign_XY/03_summary/donor_STAR_bams.tsv
+STAR_BAM_DIR=${BULKRNA_DIR}/starAligned_SCC  # only used when SHORT_READ_MANIFEST is empty
 STAR_BAM_PATTERN='{id}_STAR_sort_mkdup_rdgrp_{genome}.bam'   # id/genome from donor_SJ_files.tsv
 DONOR_SJ_FILES=${REF_DIR}/short_read_junctions/donor_SJ_files.tsv
 IQ_USE_SHORT_READS=1                        # 0: do not pass short-read BAMs to IsoQuant

@@ -85,18 +85,18 @@ R scripts get these paths from `candidate_file(...)` and `CURATION_DIR` in `../c
 
 ## Decisions and rules (details in the files named)
 
-**chrY PAR resolution (02).** The legacy XY genome left PAR1 unmasked (see `../00_reference_genome`). Every chrY transcript lying fully in a PAR is moved to chrX coordinates (PAR2 shift +98,813,480) and compared with chrX on the same strand:
+**chrY PAR resolution (02).** Both genomes mask the chrY PARs, so no chrY PAR transcript is expected; this step checks that and handles any that appear. Every chrY transcript lying fully in a PAR is moved to chrX coordinates (PAR2 shift +98,813,480) and compared with chrX on the same strand:
 
-| Action | Rule | n |
-|---|---|---|
-| merge into chrX | identical intron chain and TSS/TES within 150 bp (the merge wobble); its FL counts are **added** to the chrX transcript **before** the cohort thresholds | 1,479 → 1,168 |
-| relocate to chrX | no chrX equivalent; the ID and counts are kept | 558 |
-| keep on chrY | male-specific region | 5,145 |
+| Action | Rule |
+|---|---|
+| merge into chrX | identical intron chain and TSS/TES within 150 bp (the merge wobble); its FL counts are **added** to the chrX transcript **before** the cohort thresholds |
+| relocate to chrX | no chrX equivalent; the ID and counts are kept |
+| keep on chrY | male-specific region |
 
 **Sex chromosomes in the reference (00b, 08).** All donors share one catalog, with the same IDs and with sequences taken from the unmasked primary assembly. Sex is handled by which transcripts each donor's index contains:
 
 * **XX index** (females): the catalog without chrY transcripts.
-* **XY index** (males): the catalog plus the **chrY GENCODE supplement**. The supplement holds the 73 GENCODE v38 chrY genes (214 transcripts) that are ≥ 50 % N in the legacy XY genome but not in the primary assembly, restricted to protein-coding, lncRNA and transcribed pseudogenes (KDM5D, EIF1AY, TXLNGY, RPS4Y2, …). Without it, male reads from these genes would be counted against their X partners.
+* **XY index** (males): the catalog plus the **chrY GENCODE supplement**: GENCODE v38 chrY genes that are ≥ 50 % N in the XY genome but not in the primary assembly (protein-coding, lncRNA and transcribed pseudogenes). With the XY genome only the PARs are masked, so the supplement is expected to be empty; the check stays so that a masked male-specific gene can never go missing silently.
 
 X-linked and autosomal transcripts have identical sequences in both indexes. chrY transcripts are structural zeros in females. The pilot measures both effects:
 

@@ -31,7 +31,7 @@ export PATH="${HOME}/.cargo/bin:${PATH}"
 
 # Output directory and reference genome (from ../cwow_config.sh)
 WORKDIR="${ISO}"   # results/04_isomatch_merge
-REF_GENOME="${XY_LEGACY_FASTA}"   # genome of the original run; chrX/autosomes identical in all CWOW genomes
+REF_GENOME="${XY_FASTA}"   # XY genome; chrX/autosomes identical in all CWOW genomes
 MANIFEST_FILE="${WORKDIR}/manifest_allSamples.txt"
 RUN_LOG="${WORKDIR}/run_summary.tsv"
 MAX_THREADS=${SLURM_CPUS_PER_TASK:-42}

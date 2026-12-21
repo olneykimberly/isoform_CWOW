@@ -25,14 +25,17 @@ ROW=$(awk -F'\t' -v i="${TID}" 'NR==1{for(k=1;k<=NF;k++)h[$k]=k} NR>1 && $1==i{p
 read -r NPID RUN U1 U2 M1 M2 R1 R2 <<< "${ROW}"
 if [[ -e ${R1%_1.fastq.gz}.done ]]; then log "${NPID} ${RUN} already downloaded"; exit 0; fi
 mkdir -p "$(dirname "${R1}")"
-curl -s -m 30 -o /dev/null -I "${U1}" || { echo "No internet access to ENA from $(hostname)" >&2; exit 1; }
+# ENA refuses connections at times (many parallel downloads): retry with a growing wait
+# (1, 2, ... 10 min; 30 attempts, about 4 h in all) and resume from the .part file each time.
 for pair in "${U1}|${R1}|${M1}" "${U2}|${R2}|${M2}"; do
   IFS='|' read -r U F M <<< "${pair}"
-  log "${NPID} ${RUN}: $(basename "${F}")"
-  for attempt in 1 2 3 4 5; do
-    curl -sS -L --retry 5 --retry-delay 30 -C - -o "${F}.part" "${U}" && break
-    log "retry ${attempt}"; sleep 60
+  log "${NPID} ${RUN}: $(basename "${F}") on $(hostname)"
+  ok=0
+  for attempt in $(seq 1 30); do
+    if curl -sS -L -C - -o "${F}.part" "${U}"; then ok=1; break; fi
+    wait_s=$(( attempt < 10 ? attempt * 60 : 600 )); log "retry ${attempt} in ${wait_s} s"; sleep "${wait_s}"
   done
+  [[ ${ok} == 1 ]] || { echo "Download of ${U} failed after 30 attempts" >&2; exit 1; }
   got=$(md5sum "${F}.part" | cut -d' ' -f1)
   if [[ ${got} != "${M}" ]]; then rm -f "${F}.part"; echo "MD5 mismatch for ${F}: ${got} vs ${M}" >&2; exit 1; fi
   mv "${F}.part" "${F}"

@@ -19,5 +19,5 @@ cd "${SLURM_SUBMIT_DIR:-$(dirname "$(readlink -f "$0")")}" && source ./config.sh
 activate_env "${ENV_RA}"
 OLD_ARGS=(); [[ -d ${OLD_STAR_DIR} ]] && OLD_ARGS=(--old-star-dir "${OLD_STAR_DIR}")
 python 05_Summarize.py --samples "${RA_SAMPLES}/samples_${SET:-males}.tsv" --donor-sj-files "${DONOR_SJ_FILES}" \
-  "${OLD_ARGS[@]}" --new-star-dir "${NEW_STAR_DIR}" --gencode-gtf "${GENCODE_GTF}" \
+  "${OLD_ARGS[@]}" --gencode-gtf "${GENCODE_GTF}" \
   --manifest "${RA_MANIFEST}" --outdir "${RA_SUMMARY}" "$@"

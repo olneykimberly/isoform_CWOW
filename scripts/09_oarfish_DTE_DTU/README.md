@@ -2,7 +2,7 @@
 
 **Purpose.** This step tests transcripts for differential expression (DTE) and differential usage (DTU) between neuropathological groups, using Oarfish transcript quantification.
 
-**Current inputs are preliminary.** They are GrandCanyon's first-pass Oarfish 0.10.0 runs against the full IsoMatch merge, restricted to the fl3_s3 transcripts. 09b and 09c have not yet been run on the 276-donor merge; the earlier 274-donor results are in `results/legacy_without_sr_n274/`. The final analyses will use the full-cohort Oarfish quantification of the curated 07 reference, once the pilot is reviewed.
+**Inputs.** The full-cohort Oarfish quantification of the curated 07 reference, from the Snakemake workflow (`quantify` target). 09b and 09c have not yet been run on it.
 
 **Depends on:**
 

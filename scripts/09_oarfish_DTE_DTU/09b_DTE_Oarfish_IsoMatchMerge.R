@@ -10,11 +10,13 @@
 # CURRENT merged GTF are used (older quants belong to a previous merge whose
 # ISOMT IDs denote different transcripts); see oarfish_quant_manifest().
 # Writes globally_retained_estimated_counts.rds, used by 09c (satuRn DTU).
-# Paths and cohort come from cwow_plot_functions.R.
+# Paths and cohort come from cwow_plot_functions.R. With CWOW_BUILD set, the quants
+# are the build's (each donor on its sex-matched index of the 07 candidate) and the
+# whitelist is the candidate's transcripts; absent transcripts count 0 (matrix below).
 
 # ---------------------------- EDITABLE SETTINGS --------------------------
 source(here::here('scripts', 'cwow_plot_functions.R'))
-MAP_FILE <- confidence_filter_file('transcript_to_gene.tsv.gz')
+MAP_FILE <- OARFISH_TRANSCRIPT_MAP  # step 04 moderate set; in a build, the 07 candidate
 # Augmented metadata written by 06a
 METADATA_FILE <- file.path(COVARIATE_QC_DIR, paste0('06a_QC_technical_RIN_normalization_CCA_', RUN_TAG),
                            paste0('CWOW_n', EXPECTED_SAMPLES, '_DTE_metadata_RIN_SMRTcell_RGID_augmented.tsv'))
@@ -44,7 +46,7 @@ BP <- MulticoreParam(workers=as.integer(N_CPUS), progressbar=FALSE, stop.on.erro
 # Parallelization is applied to DESeq2 model fits, not the checkpointed results chunks.
 for (p in c(PREMERGE_DIR, MAP_FILE, METADATA_FILE))
   if (!file.exists(p)) stop('Missing input: ',p,
-    if (p==MAP_FILE) '\nRun the with_sr cohort confidence filter first.' else
+    if (p==MAP_FILE) '\nRun the with_sr cohort confidence filter first (in a build: 07 build_candidates).' else
     if (p==METADATA_FILE) '\nRun 06a_PreDTE_covariate_assessment.R first.' else '')
 OUT <- if (is.null(RESUME_SNAPSHOT_DIR)) file.path(OUT_ROOT, paste0('snapshot_', SNAPSHOT_LABEL)) else RESUME_SNAPSHOT_DIR
 if (is.null(RESUME_SNAPSHOT_DIR) && dir.exists(OUT)) stop('Snapshot output already exists: ',OUT)
@@ -132,7 +134,7 @@ find_quant <- function() {
   log_msg('IsoMatch quant status: ', paste(st$status, st$N, sep=':', collapse='; '))
   if (any(z$status=='older_than_current_merged_GTF'))
     log_msg('WARNING ', sum(z$status=='older_than_current_merged_GTF'),
-            ' quant files predate ', MERGED_GTF, ' and are EXCLUDED; re-run Oarfish against the current merge.')
+            ' quant files predate ', OARFISH_REFERENCE_FILE, ' and are EXCLUDED; re-run Oarfish against the current merge.')
   z <- z[status=='ok']
   if (!nrow(z)) stop('No usable IsoMatch Oarfish quants for the current merge; see quant_file_status.tsv')
   z
@@ -372,6 +374,7 @@ run_all <- function() {
          file.path(OUT,'DTE_all_comparisons_summary.tsv'),sep='\t')
   writeLines(c('Oarfish IsoMatch merged reference (with_sr merge); moderate-confidence transcript whitelist',
                paste('Merged GTF:',MERGED_GTF),
+               paste('Oarfish reference:',OARFISH_ISOMATCH_REF,'; build:',if (nzchar(CWOW_BUILD)) CWOW_BUILD else 'none'),
                paste('Transcript whitelist:',MAP_FILE),
                paste('Snapshot samples:',m),
                paste('Filter: estimated counts >=',MIN_EST_COUNTS,'in >=',MIN_SAMPLES,'samples'),

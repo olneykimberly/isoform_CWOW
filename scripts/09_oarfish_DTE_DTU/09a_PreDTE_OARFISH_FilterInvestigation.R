@@ -4,13 +4,16 @@
 # Cohort: the with_sr (n = 276) merge manifest. IsoMatch quant files must be
 # newer than the current merged GTF: ISOMT IDs are reused between merges but
 # denote different transcripts, so quants against an older merge are excluded.
-# Paths, cohort and plot style come from cwow_plot_functions.R.
+# Paths, cohort and plot style come from cwow_plot_functions.R. With CWOW_BUILD set,
+# the quants are the build's (sex-matched candidate indexes) and the whitelist is
+# the candidate's transcripts (OARFISH_TRANSCRIPT_MAP); see cwow_plot_functions.R.
 
 # ----------------------------- USER SETTINGS -----------------------------
 source(here::here('scripts', 'cwow_plot_functions.R'))
-MODERATE_MAP <- confidence_filter_file('transcript_to_gene.tsv.gz')
+MODERATE_MAP <- OARFISH_TRANSCRIPT_MAP  # step 04 moderate set; in a build, the 07 candidate
 OUT <- file.path(DTE_DTU_DIR, paste0('09a_Oarfish_Filter_Sensitivity_', RUN_TAG))
-QUANT_REFERENCES <- c(IsoMatch_moderate=OARFISH_ISOMATCH_REF, GENCODE_v38=OARFISH_GENCODE_REF)
+QUANT_REFERENCES <- setNames(c(OARFISH_ISOMATCH_REF, OARFISH_GENCODE_REF),
+                             c(OARFISH_ISOMATCH_LABEL, 'GENCODE_v38'))
 COUNT_THRESHOLDS <- c(1, 2, 5, 10, 15, 20, 25)
 SAMPLE_THRESHOLDS <- c(1, 2, 5, 10, 15, 20, 25)
 # Counts are estimated Oarfish read counts, not IsoMatch FL counts.
@@ -63,8 +66,8 @@ find_quant <- function() {
   fwrite(tab, file.path(OUT, 'discovered_quant_files.tsv'), sep='\t')
   st <- tab[, .N, by=.(reference, status)]
   log_msg('Quant file status: ', paste(st$reference, st$status, st$N, sep=':', collapse='; '))
-  if (tab[reference == 'IsoMatch_moderate', any(status == 'older_than_current_merged_GTF')])
-    log_msg('WARNING IsoMatch quants older than ', MERGED_GTF,
+  if (tab[reference == OARFISH_ISOMATCH_LABEL, any(status == 'older_than_current_merged_GTF')])
+    log_msg('WARNING IsoMatch quants older than ', OARFISH_REFERENCE_FILE,
             ' were made against a previous merge and are EXCLUDED; re-run Oarfish against the current merge.')
   tab[status == 'ok']
 }
@@ -113,7 +116,7 @@ run_reference <- function(manifest, reference, whitelist=NULL) {
   cp_path <- file.path(ref_dir, 'prevalence_checkpoint.rds')
   if (REBUILD_CHECKPOINTS && file.exists(cp_path)) unlink(cp_path)
   # A whitelist is mandatory for the IsoMatch confidence-filtered analysis.
-  if (identical(reference, 'IsoMatch_moderate') && is.null(whitelist)) stop('Moderate whitelist missing')
+  if (identical(reference, OARFISH_ISOMATCH_LABEL) && is.null(whitelist)) stop('Moderate whitelist missing')
   state <- NULL
   if (RESUME && file.exists(cp_path)) {
     state <- readRDS(cp_path)
@@ -247,9 +250,9 @@ tryCatch({
   if (!length(moderate) || anyDuplicated(moderate)) stop('Invalid moderate transcript whitelist')
   log_msg('Moderate-confidence transcript IDs: ',length(moderate))
   manifest <- find_quant()
-  log_msg('Discovered files: ',nrow(manifest),'; merged=',sum(manifest$reference=='IsoMatch_moderate'),
+  log_msg('Discovered files: ',nrow(manifest),'; merged=',sum(manifest$reference==OARFISH_ISOMATCH_LABEL),
           '; GENCODE=',sum(manifest$reference=='GENCODE_v38'))
-  run_reference(manifest,'IsoMatch_moderate',moderate)
+  run_reference(manifest,OARFISH_ISOMATCH_LABEL,moderate)
   rm(moderate);gc(FALSE)
   run_reference(manifest,'GENCODE_v38')
   log_msg('ALL AVAILABLE QUANTIFICATIONS ANALYZED. Rerun later to add completed samples.')

@@ -24,13 +24,13 @@ python3 01_create_grandcanyon_jsons.py \
   --bam-base "${LONG_READ_BAM_DIR}" \
   --output-dir "${GC_JSONS}" \
   --results-base "${GC_RESULTS}" \
-  --male-reference "${XY_LEGACY_FASTA}" \
+  --male-reference "${XY_FASTA}" \
   --female-reference "${XX_FASTA}" \
   --gtf "${GENCODE_GTF}" \
   --sj-root "${STAR_SJ_DIR}" \
   --account YOUR_SLURM_ACCOUNT \
   --dry-run          # replace with --submit to submit to Jetstream; --overwrite regenerates JSONs
-SJ files are looked up as <sj-root>/<NPID>_STAR_<XX|XY>.bamSJ.out.tab.
+SJ files are looked up as <sj-root>/<NPID>_STAR_<XX|XY>.bamSJ.out.tab (STAR_SJ_DIR holds every donor's).
 """
 
 from __future__ import annotations

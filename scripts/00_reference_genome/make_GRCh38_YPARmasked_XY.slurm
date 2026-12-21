@@ -19,16 +19,15 @@ mkdir -p logs
 
 REF=${GRCH38_DIR}
 INPUT=${PRIMARY_FASTA}        # GENCODE primary assembly, unmasked
-OLD_XY=${XY_LEGACY_FASTA}     # legacy XY genome, line-number masking (kept for the record)
 XX=${XX_FASTA}                # female genome (chrY fully masked; correct)
-OUT=${XY_PARMASKED_FASTA}     # output: chrY PAR1 + PAR2 masked by coordinate
+OUT=${XY_FASTA}               # output: chrY PAR1 + PAR2 masked by coordinate
 SAMTOOLS=${CONDA_BASE}/envs/oarfish_env/bin/samtools     # samtools 1.24
 PY=${CONDA_BASE}/envs/isomatch_qc_env/bin/python
 
 if [[ -e ${OUT} ]]; then echo "${OUT} exists; not rebuilding" >&2; exit 0; fi
 echo "[$(date '+%F %T')] Building ${OUT}"
 ${PY} make_GRCh38_YPARmasked_XY.py --input "${INPUT}" --out "${OUT}" \
-  --compare "XY_legacy_linemasked=${OLD_XY}" --compare "XX_Ymasked=${XX}"
+  --compare "XX_Ymasked=${XX}"
 
 echo "[$(date '+%F %T')] Indexing"
 ${SAMTOOLS} faidx "${OUT}"
