@@ -127,10 +127,10 @@ The step number is the same in `scripts/` and `results/`.
 | 03 | before merge: QC | [03_premerge_qc](scripts/03_premerge_qc/README.md) | `results/03_premerge_qc/` | per-individual SQANTI3 summaries; cohort description |
 | 04 | **GTF merge** | [04_isomatch_merge](scripts/04_isomatch_merge/README.md) | `results/04_isomatch_merge/` | IsoMatch merge of 276 GTFs → 7.88 M models; FL count matrix; cohort confidence scenarios |
 | 05 | after merge: QC | [05_postmerge_qc](scripts/05_postmerge_qc/README.md) | `results/05_postmerge_qc/` | GTF/count audits, FL reconciliation, structural categories |
-| 06 | after merge: covariates / filters | [06_covariate_and_filter_qc](scripts/06_covariate_and_filter_qc/README.md) | `results/06_covariate_and_filter_qc/` | RIN, PCA/CCA, SMRT-run confounding, filter sensitivity; augmented metadata |
+| 06 | after merge: pre-curation covariates / filters | [06_covariate_and_filter_qc](scripts/06_covariate_and_filter_qc/README.md) | `results/06_covariate_and_filter_qc/` | augmented donor metadata (used by 07–09); pre-curation RIN, PCA/CCA, SMRT-run confounding, filter sensitivity on the FL counts |
 | 07 | **transcript filtering** → reference | [07_reference_curation](scripts/07_reference_curation/README.md) | `results/07_reference_curation/`, `references/cwow_reference_curation/` | chrY PAR resolution, fl3_s3, cohort SQANTI3, structural filter → 697,452-transcript reference with XX/XY Oarfish indexes; Oarfish pilot |
 | 08 | validation arm | [08_isoquant_discovery](scripts/08_isoquant_discovery/README.md) | `results/08_isoquant_discovery/` | independent IsoQuant discovery; cross-validation of novel isoforms |
-| 09 | **quantification**: DTE / DTU | [09_oarfish_DTE_DTU](scripts/09_oarfish_DTE_DTU/README.md) | `results/09_oarfish_DTE_DTU/` | Oarfish filter sensitivity, DESeq2 DTE, satuRn DTU |
+| 09 | **quantification**: DTE / DTU | [09_oarfish_DTE_DTU](scripts/09_oarfish_DTE_DTU/README.md) | `results/09_oarfish_DTE_DTU/` | Oarfish filter sensitivity, post-quantification covariate / design check (09a2), DESeq2 DTE, satuRn DTU |
 | 10 | downstream | [10_annotation](scripts/10_annotation/README.md) | inside the 09 outputs | structural and GENCODE annotation of results |
 | 11 | downstream | [11_figures](scripts/11_figures/README.md) | inside the 09 outputs | figures |
 
@@ -142,12 +142,12 @@ PacBio Kinnex FLNC reads (2 SMRT cells / individual)       short-read RNA-seq (S
         │  03 pre-merge QC
         ▼
 04 IsoMatch merge (276 GTFs → 7,881,830 models) → FL count matrix → confidence scenarios
-        │  05 post-merge QC · 06 covariates and filter sensitivity
+        │  05 post-merge QC · 06 pre-curation covariates, donor metadata, filter sensitivity
         ▼
 07 PAR resolution → fl3_s3 → cohort SQANTI3 → structural filter → XX / XY Oarfish reference
         │  ◄── 08 IsoQuant (independent discovery, cross-validation)
         ▼
-full-cohort Oarfish → 09 DTE / DTU → 10 annotation → 11 figures
+full-cohort Oarfish → 09a2 design check → 09 DTE / DTU → 10 annotation → 11 figures
 ```
 
 ## Data categories
