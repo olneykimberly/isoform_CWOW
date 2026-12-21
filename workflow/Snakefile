@@ -2,7 +2,7 @@
 #   snakemake --profile workflow/profiles/slurm -n            dry run of everything
 #   snakemake --profile workflow/profiles/slurm <target>      one stage (targets below)
 # See README.md, "Running the workflow".
-
+# donor referes individual, based on NPID
 from snakemake.utils import min_version
 
 min_version("9.0")

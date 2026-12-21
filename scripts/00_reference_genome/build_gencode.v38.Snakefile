@@ -1,13 +1,16 @@
 import os
 
-configfile: "human_ref_config.json"
+# Run in GRCH38_DIR (../cwow_config.sh), where the GENCODE files below were downloaded:
+#   snakemake -s build_gencode.v38.Snakefile --directory "$GRCH38_DIR" --cores 8
+config.update({"gencode_fa": "GRCh38.primary_assembly.genome", "gencode_Ymasked": "GRCh38_Ymasked",
+               "gencode_gtf": "gencode.v38.annotation"})
 
 #Tools
 star_path = "STAR"
 
 rule all:
 	input:
-		expand("{gencode_ref_Ymasked}_XY.fa", gencode_ref_Ymasked = config["gencode_Ymasked"]),
+		expand("{gencode_ref_Ymasked}_XX.fa", gencode_ref_Ymasked = config["gencode_Ymasked"]),
 		expand("{gencode_ref_fa}_def_STAR", gencode_ref_fa = config["gencode_fa"]),
 		expand("{gencode_ref_Ymasked}_XX_STAR", gencode_ref_Ymasked = config["gencode_Ymasked"])
       
@@ -26,10 +29,10 @@ rule all:
 
 rule Ymask_ref:
     output:
-        ref_out = "{gencode_ref_Ymasked}_XY.fa"
+        ref_out = "{gencode_ref_Ymasked}_XX.fa"
     shell:
     	"""
-    	python maskChrY.py
+    	python {workflow.basedir}/maskChrY.py
     	"""
 
 rule star_def_genome_index:

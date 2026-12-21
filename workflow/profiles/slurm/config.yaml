@@ -1,6 +1,6 @@
 # Snakemake 9 profile for the TGen Gemini SLURM cluster (snakemake-executor-plugin-slurm 2.8).
-# Snakemake itself runs on a login / Posit node and submits one SLURM job per rule instance;
-# no rule calls sbatch. Resources are those of the stand-alone SLURM scripts (scripts/NN_*/*.slurm);
+# Snakemake itself runs on a login node and submits one SLURM job per rule instance;
+# Resources are those of the stand-alone SLURM scripts (scripts/NN_*/*.slurm);
 # rules without one there carry an estimate, marked "est.".
 executor: slurm
 # Like the stand-alone SLURM scripts (no #SBATCH --account): sbatch uses your default account.

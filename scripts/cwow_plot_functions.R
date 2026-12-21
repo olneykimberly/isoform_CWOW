@@ -1,7 +1,6 @@
 # ============================================================
 # CWOW shared settings: project paths and cohort (SQANTI3 with_sr, n = 276),
-# plus plotting style: colors, labels, theme, savers, and figure-assembly
-# helpers for manuscript figures.
+# plus plotting style: colors, labels, theme, savers, and figure-assembly helpers
 #
 # Usage (after loading ggplot2 / scales), from anywhere inside the repository:
 #   source(here::here("scripts", "cwow_plot_functions.R"))
