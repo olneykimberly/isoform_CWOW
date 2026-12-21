@@ -21,6 +21,8 @@ metadata/*
 slurm-*
 **/logs/*
 !**/logs/.gitkeep
+/scripts/00_reference_genome/logs/
+/scripts/00_reference_genome/logs/*
 
 # ---- Snakemake run state (.snakemake/) and rule logs (logs/<build>/, matched above). The workflow
 #      code, config/ (manifests) and workflow/envs/ are tracked.
