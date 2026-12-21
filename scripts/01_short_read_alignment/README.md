@@ -47,7 +47,7 @@ All settings are in `config.sh`, which sources `../cwow_config.sh`. `SET=males` 
 |---|---|---|
 | `00_setup_env.sh` | login node, once | conda env `star_realign_v2` with the original tool versions; writes `00_samples/tool_versions.tsv` |
 | `01_PrepareSamples.py` | login node | joins the ENA report with the donor table → `00_samples/samples_<set>.tsv`, one row per donor (task id = array index) |
-| `02_BuildSTARIndex.slurm` | 1 job, 16 CPU, 96 GB | STAR index of the XY chrY-PAR-masked genome (`GENOME=XX` builds the XX index on a new system) |
+| `02_BuildSTARIndex.slurm` | 1 job, 16 CPU, 96 GB | STAR index of the XY chrY-PAR-masked genome (`GENOME=XX`: the XX chrY-masked genome) |
 | `03_DownloadSRA.slurm` | array, 8 CPU, 16 GB | `.sra` from NCBI's AWS copy (`SRA_URL`, about 40 MB/s; ENA's HTTPS server gave < 1 MB/s and dropped connections) → `vdb-validate` → `fasterq-dump --split-files`; spots must equal the run's `sra_read_pairs`; gzipped with `pigz`. Needs sra-tools (`ENV_SRA`). |
 | `04_TrimAlign.slurm` | array, 16 CPU, 64 GB | bbduk → STAR (sex-matched index) → Picard → index; moves the SJ.out.tab to `STAR_SJ/`. Fails unless STAR input pairs = trimmed pairs and primary BAM records = 2 × pairs. |
 | `05_Summarize.slurm` → `05_Summarize.py` | 1 job | per-donor summary (mapping, chrX/chrY region counts, chrY gene counts) and the manifest of all 276 donors' STAR BAM and SJ files |

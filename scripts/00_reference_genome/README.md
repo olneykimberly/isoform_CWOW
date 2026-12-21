@@ -28,21 +28,20 @@ All genomes share the same 194 contigs, in the same order and with the same leng
 | Variable in `cwow_config.sh` | File on disk | chrY bases set to N | Made by |
 |---|---|---|---|
 | `PRIMARY_FASTA` | `GRCh38.primary_assembly.genome.fa` | none | GENCODE |
-| `XX_FASTA` (**XX, chrY-masked**) | `GRCh38_Ymasked_XX.fa` | **all of chrY**: every A/C/G/T, i.e. chrY:10,001–57,217,415 | `maskChrY.py` |
+| `XX_FASTA` (**XX, chrY-masked**) | `GRCh38_Ymasked_XX.fa` | **all of chrY**: every A/C/G/T, i.e. chrY:10,001–57,217,415 (26,415,043 bases changed) | `make_GRCh38_Ymasked_XX.py` |
 | `XY_FASTA` (**XY, chrY-PAR-masked**) | `GRCh38_YPARsmasked_XY.fa` | **PAR1 chrY:10,001–2,781,479 and PAR2 chrY:56,887,903–57,217,415** only (2,778,688 A/C/G/T changed; the rest of the intervals were already N) | `make_GRCh38_YPARmasked_XY.py` |
 
 The GRCh38 PARs (chrX:10,001–2,781,479 and chrX:155,701,383–156,030,895 on X) are defined once, as `PAR1_X/Y` and `PAR2_X/Y` in `cwow_config.sh`. **chrX is never masked.**
 
 ### How each genome was made
 
-* **XX** (`maskChrY.py`): streams the primary assembly and replaces `[ACGT]` with `N` on every line after `>chrY` until the next header.
+* **XX** (`make_GRCh38_Ymasked_XX.py`): streams the primary assembly and replaces `[ACGT]` with `N` on every line after `>chrY` until the next header.
 * **XY** (`make_GRCh38_YPARmasked_XY.py`): Masks the two PAR intervals by coordinate.
     * chrY non-PAR N fraction is unchanged, so the male-specific region of chrY (KDM5D, EIF1AY, TXLNGY, ...) is intact.
 
 STAR indexes (GENCODE v38 splice junctions, default `--sjdbOverhang 100`):
 
-* `GRCh38_Ymasked_XX_STAR`: built by `build_gencode.v38.Snakefile`.
-* `GRCh38_YPARsmasked_XY_STAR`: built by [../01_short_read_alignment](../01_short_read_alignment/README.md) step 02.
+* `GRCh38_Ymasked_XX_STAR` and `GRCh38_YPARsmasked_XY_STAR`: built by [../01_short_read_alignment](../01_short_read_alignment/README.md) step 02 (`GENOME=XX` or `XY`).
 
 ## How each genome is used
 
@@ -56,16 +55,14 @@ STAR indexes (GENCODE v38 splice junctions, default `--sjdbOverhang 100`):
 
 | Script | What it does | Resources |
 |---|---|---|
-| `build_gencode.v38.Snakefile` → `maskChrY.py` | builds the XX genome and its STAR index (and an unmasked STAR index) | 8 CPU, about 40 GB for STAR |
+| `make_GRCh38_Ymasked_XX.slurm` → `make_GRCh38_Ymasked_XX.py` | builds the XX genome, its `.fai`, `.dict`, `.sha256` and `.provenance.tsv` | 2 CPU, 16 GB, a few minutes |
 | `make_GRCh38_YPARmasked_XY.slurm` → `make_GRCh38_YPARmasked_XY.py` | builds the XY genome, its `.fai`, `.dict`, `.sha256`, `.provenance.tsv` and `.build_report.json` | 2 CPU, 16 GB, < 1 h |
 
 ```bash
 cd scripts/00_reference_genome
-source ../cwow_config.sh
-snakemake -s build_gencode.v38.Snakefile --directory "$GRCH38_DIR" --cores 8   # XX genome + STAR index
-samtools faidx "$XX_FASTA"
-sbatch make_GRCh38_YPARmasked_XY.slurm                                          # XY genome
+sbatch make_GRCh38_Ymasked_XX.slurm       # XX genome
+sbatch make_GRCh38_YPARmasked_XY.slurm     # XY genome (after XX: its report compares the two)
 ```
 
 **Inputs:** the GENCODE files above, in `GRCH38_DIR`; the XY build also reads `XX_FASTA`, for the comparison in its report.
-**Outputs:** `XX_FASTA`, `XY_FASTA` and their index files, written to `GRCH38_DIR`. Logs go to `logs/`. The XY STAR index is built in [../01_short_read_alignment](../01_short_read_alignment/README.md) step 02.
+**Outputs:** `XX_FASTA`, `XY_FASTA` and their index files, written to `GRCH38_DIR`. Logs go to `logs/`. Both STAR indexes are built in [../01_short_read_alignment](../01_short_read_alignment/README.md) step 02.
