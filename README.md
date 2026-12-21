@@ -259,6 +259,12 @@ Versions can also be obtained from BAM `@PG` headers, Jetstream job scripts and 
 | R (03, 05–07, 09–11) | R | 4.5.2 | `R.version` |
 | | DESeq2 / satuRn / edgeR / limma / ashr | 1.52.0 / 1.18.0 / 4.8.2 / 3.66.0 / 2.2.63 | `packageVersion` |
 | | SummarizedExperiment / data.table / ggplot2 / here | 1.40.0 / 1.18.4 / 4.0.4 / 1.0.2 | `packageVersion` |
+| all | Claude | Opus 5.5 | Claude Code kolney's account |
+
+## AI-Assisted Development Disclosure
+
+Claude Code (Anthropic, Claude Opus 5.5) was used throughout this project to assist with the development, modification, and documentation of computational workflows, including writing and editing scripts and maintaining README files.
+All scripts and documentation were reviewed by Kimberly C. Olney, PhD. The scientific rationale, methodological decisions, analytical design, and interpretation of results remain the responsibility of the researcher. 
 
 | Resource | Version |
 |---|---|
@@ -279,3 +285,10 @@ Versions can also be obtained from BAM `@PG` headers, Jetstream job scripts and 
 [ ] 09-11 DTE / DTU, annotation, figures   [ ] DGE   
 [ ] long-/short-read integration
 ```
+
+## Contacts
+
+| Contact | Email | Role |
+| --- | --- | --- |
+| Kimberly Olney, PhD | kolney@tgen.org | PI; co-corresponding|
+| John Fryer, PhD | jfryer@tgen.org | PI; co-corresponding |
