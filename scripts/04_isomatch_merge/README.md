@@ -1,8 +1,19 @@
 # 04 — Cohort GTF merge (IsoMatch), FL count matrix and cohort confidence filter
 
-**Purpose.** This step merges the 276 per-donor transcript models (`with_sr` rescued GTFs from 02) into one cohort catalog with [IsoMatch](https://github.com/zhengxinchang/isomatch) 0.6.2. It then builds the merged full-length (FL) read count matrix, checks that no FL reads are lost, and computes the cohort confidence scenarios.
+**Purpose.** This step merges the 276 per-donor transcript models (`with_sr` rescued GTFs from 02) into one cohort catalog with [IsoMatch](https://github.com/zhengxinchang/isomatch) 0.6.2. It then builds the merged full-length (FL) read count matrix, checks if any FL reads are lost, and computes cohort confidence scenarios to be used for downstream filtering. 
 
 **This is the GTF-merge step:** 02 and 03 come before it; 05 onwards work on the merged catalog. Adapted from [mojcastampar/Kinnex_PacBio_Project](https://github.com/mojcastampar/Kinnex_PacBio_Project).
+
+## Environment (once)
+
+```bash
+conda create -n isomatch_qc_env -c conda-forge -c bioconda python=3.10 gffread pip pandas numpy matplotlib seaborn plotly sysstat -y
+conda activate isomatch_qc_env && pip install kaleido==0.2.1
+git clone https://github.com/zhengxinchang/isomatch.git && cd isomatch
+conda install -c conda-forge rust -y && cargo install --path .    # or the v0.6.2 release binary
+```
+
+The SLURM scripts activate `isomatch_qc_env` and add `~/.cargo/bin` to `PATH`.
 
 **Depends on:** 02:
 
@@ -42,29 +53,3 @@ sbatch 05_ConfidenceFilter.slurm
 
 R scripts in 05, 06 and 09 find these files through `confidence_filter_file()` in `../cwow_plot_functions.R`. Step 07 reads the merged GTF, the count matrix and the audit.
 
-**Merge classification (GENCODE v38).**
-
-| Category | Share |
-|---|---|
-| FSM | 17.9 % |
-| ISM | 35.3 % |
-| NIC | 10.3 % |
-| NNC | 12.0 % |
-| genic intron | 11.9 % |
-| genic | 4.2 % |
-| antisense | 3.9 % |
-| intergenic | 3.8 % |
-| fusion | 0.7 % |
-
-99.8 % of models have only canonical junctions. Most models have low support and appear in single samples; 07 filters them.
-
-## Environment (once)
-
-```bash
-conda create -n isomatch_qc_env -c conda-forge -c bioconda python=3.10 gffread pip pandas numpy matplotlib seaborn plotly sysstat -y
-conda activate isomatch_qc_env && pip install kaleido==0.2.1
-git clone https://github.com/zhengxinchang/isomatch.git && cd isomatch
-conda install -c conda-forge rust -y && cargo install --path .    # or the v0.6.2 release binary
-```
-
-The SLURM scripts activate `isomatch_qc_env` and add `~/.cargo/bin` to `PATH`.
