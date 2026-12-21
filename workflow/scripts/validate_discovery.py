@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Check one donor's per-donor discovery (SQANTI3 with short reads, rescued) before the merge,
-then link its files into the build's GrandCanyon-layout view (read by steps 04 and 07).
+then link its files into the checked GrandCanyon-layout view (read by steps 04 and 07).
 
 Fails (exit 1, no links written) when:
   - qc_params: SQANTI3 version, genome, annotation or junction file differ from what this donor

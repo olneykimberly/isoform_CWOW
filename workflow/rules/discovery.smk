@@ -6,7 +6,7 @@
 #   snakemake             these rules (same commands and tool builds)
 #   grandcanyon_rerun     a new GrandCanyon run launched outside Snakemake (JSONs written here)
 # Whatever the source, every donor is checked (validate_discovery.py) before its files are linked
-# into this build's GrandCanyon-layout view, {R02}; steps 04 and 07 read only the view.
+# into the checked GrandCanyon-layout view, {R02}; steps 04 and 07 read only the view.
 
 DISC_OUT = DISC["outdir"]
 SQ3 = DISC["sqanti3"]
@@ -198,8 +198,8 @@ rule sqanti3_container_check:
 # (after step 01 has produced each donor's junction file), stops until the outputs appear under
 # discovery.grandcanyon_rerun, and then validates them like any other donor.
 _RERUN = samples_where(discovery_source="grandcanyon_rerun")
-GC_RERUN = f"{R02}/grandcanyon_rerun"
-# Results of the rerun donors that predate this build's checked JSONs are from an earlier run
+GC_RERUN = "results/02_grandcanyon_discovery/grandcanyon_rerun"   # JSON checks
+# Results of the rerun donors that predate the checked JSONs are from an earlier run
 _stale = [s for s in _RERUN if os.path.exists(discovery_file(s, "gtf"))]
 if _stale and not os.path.isfile(f"{GC_RERUN}/jsons.done"):
     raise WorkflowError(f"{len(_stale)} grandcanyon_rerun donors already have GrandCanyon results from an earlier "
@@ -296,7 +296,7 @@ def _validate_input(w):
 
 rule validate_discovery:
     """Checks one donor's discovery against its sex-matched genome and STAR junctions, then links its
-    files into this build's view (results/02_grandcanyon_discovery/<build>/<project>/...)."""
+    files into the checked view (results/02_grandcanyon_discovery/validated/<project>/...)."""
     input:
         unpack(_validate_input),
     output:

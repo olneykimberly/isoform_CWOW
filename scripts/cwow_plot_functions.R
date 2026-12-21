@@ -38,20 +38,12 @@ RESULTS_DIR <- file.path(ROOT, "results")
 METADATA <- file.path(ROOT, "metadata", "CWOW_full_long_read_cohort_n276.csv")
 WITH_SR_CLASS_SUFFIX <- ".sqanti3_with_sr_rescued_classification.txt"
 
-# Snakemake build (README, "Running the workflow"): set CWOW_BUILD (e.g. chrYPARmasked_n276) before
-# sourcing this file to read that build's outputs (results/<NN>_<step>/<build>/) and to write this
-# script's outputs there too, so the earlier results in results/<NN>_<step>/ are never overwritten.
-# Unset (default): the earlier, pre-Snakemake results, as before.
-CWOW_BUILD <- Sys.getenv("CWOW_BUILD", "")
-step_dir <- function(step) {
-  if (nzchar(CWOW_BUILD)) file.path(RESULTS_DIR, step, CWOW_BUILD) else file.path(RESULTS_DIR, step)
-}
+step_dir <- function(step) file.path(RESULTS_DIR, step)
 
 # Results folder of each workflow step (same number as its scripts/ folder)
 GRANDCANYON_DIR <- file.path(RESULTS_DIR, "02_grandcanyon_discovery")
-# per-sample GrandCanyon outputs; in a build, its checked view (same layout)
-PREMERGE_DIR <- if (nzchar(CWOW_BUILD)) step_dir("02_grandcanyon_discovery") else
-  file.path(GRANDCANYON_DIR, "grandcanyon_results")
+# per-sample discovery outputs as checked by the workflow (GrandCanyon layout)
+PREMERGE_DIR <- file.path(GRANDCANYON_DIR, "validated")
 PREMERGE_QC_DIR <- step_dir("03_premerge_qc")
 ISOMATCH_DIR <- step_dir("04_isomatch_merge")
 POSTMERGE_QC_DIR <- step_dir("05_postmerge_qc")
@@ -118,35 +110,19 @@ with_sr_classification_path <- function(sample_id) {
             paste0(sample_id, WITH_SR_CLASS_SUFFIX))
 }
 
-# Oarfish quantification read by 09a / 09b.
-# Default: the GrandCanyon Oarfish run, every donor against the whole IsoMatch merge
-#   (CWOWSamplesCohort_merged) and GENCODE v38, in GrandCanyon layout:
-#   <PREMERGE_DIR>/<project>/<project>/rna/quant/oarfish/<sample>/<sample>.<reference>.quant
-#   09 keeps the moderate-confidence transcripts (step 04, fl3_s3).
-# Snakemake build (CWOW_BUILD set): the build's Oarfish run (rules oarfish_index, oarfish_quant),
-#   every donor against its sex-matched index of the step-07 candidate (XX: without chrY):
+# Oarfish quantification read by 09a / 09b (workflow rules oarfish_index, oarfish_quant): every donor
+# against its sex-matched index of the step-07 candidate (XX: without chrY):
 #   <DTE_DTU_DIR>/01_oarfish_quant/<candidate>/<sample>/<sample>.<candidate>.quant
-#   09 keeps the candidate's transcripts; a transcript absent from a donor's index counts 0.
-#   The build has no GENCODE quantification, so 09a's GENCODE arm finds no files and is skipped.
+# 09 keeps the candidate's transcripts; a transcript absent from a donor's index counts 0.
+# There is no GENCODE quantification, so 09a's GENCODE arm finds no files and is skipped.
 OARFISH_GENCODE_REF <- "gencode_v38_annotation"
-if (nzchar(CWOW_BUILD)) {
-  OARFISH_CANDIDATE <- "permissive"   # = quantification: candidate, in config/config.yaml
-  OARFISH_ISOMATCH_REF <- OARFISH_CANDIDATE
-  OARFISH_TRANSCRIPT_MAP <- candidate_file(OARFISH_CANDIDATE, "transcript_to_gene.tsv.gz")
-  OARFISH_REFERENCE_FILE <- OARFISH_TRANSCRIPT_MAP   # quants must be newer (made from this candidate)
-  OARFISH_ISOMATCH_LABEL <- "IsoMatch_candidate"
-} else {
-  OARFISH_ISOMATCH_REF <- "CWOWSamplesCohort_merged"   # Oarfish reference = IsoMatch merge
-  OARFISH_TRANSCRIPT_MAP <- confidence_filter_file("transcript_to_gene.tsv.gz")
-  OARFISH_REFERENCE_FILE <- MERGED_GTF
-  OARFISH_ISOMATCH_LABEL <- "IsoMatch_moderate"
-}
+OARFISH_CANDIDATE <- "permissive"   # = quantification: candidate, in config/config.yaml
+OARFISH_ISOMATCH_REF <- OARFISH_CANDIDATE
+OARFISH_TRANSCRIPT_MAP <- candidate_file(OARFISH_CANDIDATE, "transcript_to_gene.tsv.gz")
+OARFISH_REFERENCE_FILE <- OARFISH_TRANSCRIPT_MAP   # quants must be newer (made from this candidate)
+OARFISH_ISOMATCH_LABEL <- "IsoMatch_candidate"
 oarfish_quant_path <- function(sample_id, reference_name = OARFISH_ISOMATCH_REF) {
-  if (nzchar(CWOW_BUILD))
-    return(file.path(DTE_DTU_DIR, "01_oarfish_quant", reference_name, sample_id,
-                     paste0(sample_id, ".", reference_name, ".quant")))
-  project <- sub("-.*$", "", sample_id)
-  file.path(PREMERGE_DIR, project, project, "rna/quant/oarfish", sample_id,
+  file.path(DTE_DTU_DIR, "01_oarfish_quant", reference_name, sample_id,
             paste0(sample_id, ".", reference_name, ".quant"))
 }
 
@@ -154,7 +130,7 @@ oarfish_quant_path <- function(sample_id, reference_name = OARFISH_ISOMATCH_REF)
 # (ok / missing_or_empty / older_than_current_merged_GTF).
 # IsoMatch transcript IDs (ISOMT_<n>) are reused between merges but denote
 # different transcripts, so IsoMatch quants made before OARFISH_REFERENCE_FILE
-# (the current merged GTF; in a build, the candidate made from the current merge)
+# (the candidate made from the current merge)
 # belong to an older reference and must not be used.
 oarfish_quant_manifest <- function(reference_name = OARFISH_ISOMATCH_REF,
                                    sample_ids = EXPECTED_SAMPLE_IDS) {

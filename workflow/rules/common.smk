@@ -27,7 +27,6 @@ def gref(name):
     return f"{SITE['grch38_dir']}/{name}"
 
 
-BUILD = config["build"]
 PRIMARY_FASTA = gref(config["reference"]["primary_fasta"])
 GENCODE_GTF = gref(config["reference"]["gtf"])
 SXC = config["sex_chromosome_references"]
@@ -39,16 +38,15 @@ SCRATCH = SITE["scratch"]
 PY_SCRIPTS = "scripts"            # step scripts reused by the rules (scripts/NN_*/)
 WF_SCRIPTS = "workflow/scripts"   # small helpers of the workflow itself
 
-# Result folders: per-donor outputs are shared between builds (their path names the genome);
-# cohort-level outputs are per build.
-R00 = f"results/00_workflow/{BUILD}"                   # manifest checks, reference checks
-R01 = f"results/01_short_read_alignment/{BUILD}"
-R02 = f"results/02_grandcanyon_discovery/{BUILD}"      # validated per-donor discovery view
-R04 = f"results/04_isomatch_merge/{BUILD}"
-R07 = f"results/07_reference_curation/{BUILD}"
-R08 = f"results/08_isoquant_discovery/{BUILD}"
-R09 = f"results/09_oarfish_DTE_DTU/{BUILD}"
-LOGS = f"logs/{BUILD}"
+# Result folders, one per step (same number as its scripts/ folder)
+R00 = "results/00_workflow"                          # manifest checks, reference checks
+R01 = "results/01_short_read_alignment"
+R02 = "results/02_grandcanyon_discovery/validated"   # every donor's discovery, checked (GrandCanyon layout)
+R04 = "results/04_isomatch_merge"
+R07 = "results/07_reference_curation"
+R08 = "results/08_isoquant_discovery"
+R09 = "results/09_oarfish_DTE_DTU"
+LOGS = "logs"
 DISC = config["discovery"]
 IQ_ALN = "results/08_isoquant_discovery/01_genome_alignments"   # per donor, shared between builds
 
@@ -201,7 +199,7 @@ def _check_references():
             return   # to be built by the workflow; check_references runs after the build
         raise WorkflowError(f"Reference files missing: {missing}")
     key = {k: [os.path.getsize(f), os.path.getmtime(f)] for k, f in files.items()} | {"par": PAR}
-    cache = ROOT / ".snakemake" / f"cwow_reference_check.{BUILD}.json"
+    cache = ROOT / ".snakemake" / "cwow_reference_check.json"
     if cache.is_file() and json.loads(cache.read_text()).get("key") == key:
         return
     spec = importlib.util.spec_from_file_location("check_references", ROOT / WF_SCRIPTS / "check_references.py")
@@ -250,7 +248,7 @@ def discovery_file(s, kind):
 
 
 def view_file(s, kind):
-    """Validated per-donor file in this build's GrandCanyon-layout view (read by steps 04 and 07)."""
+    """Validated per-donor file in the checked GrandCanyon-layout view (read by steps 04 and 07)."""
     p = S.loc[s, "project_id"]
     return f"{R02}/{p}/{p}/rna/isoforms/isoseq/{s}/{s}{DISC_SUFFIX[kind]}"
 

@@ -15,9 +15,8 @@ validated. Rule graph: [rulegraph.svg](rulegraph.svg).
   that file aligns a sex to a different genome or index than `config.yaml`.
 * **Expected outputs come from the manifest**, never from globbing: `config/samples.tsv` (donors)
   and `config/smrt_cells.tsv` (uBAMs).
-* **Builds.** Cohort outputs go to `results/<NN>_<step>/<build>/`. The earlier outputs in
-  `results/<NN>_<step>/` are never written. Per-donor outputs are shared between builds because
-  their path names the genome they were made with.
+* **One result folder per step**, `results/<NN>_<step>/`, the same folders the stand-alone scripts
+  and the R scripts use. Per-donor file names include the genome they were made with.
 
 ## Edits to existing scripts (none changes an analysis)
 
@@ -25,8 +24,8 @@ validated. Rule graph: [rulegraph.svg](rulegraph.svg).
 |---|---|
 | `scripts/01_short_read_alignment/config.sh` | `RA_SAMPLES` can be set from the environment, so the workflow can give its own sample table. |
 | `scripts/04_isomatch_merge/04_Scalable_PostMergeQC_with_sr.py` | Optional `MERGE_REF_FASTA`, the genome of the merge being checked (default `XY_FASTA`). |
-| `scripts/cwow_plot_functions.R` | Optional `CWOW_BUILD`: read and write a build's folders. With it set, Oarfish paths and the 09 transcript whitelist are the build's: `01_oarfish_quant/permissive/` and the candidate's `transcript_to_gene.tsv.gz`. Unset, nothing changes; tested identical to the committed version. |
-| `scripts/09_oarfish_DTE_DTU/09a_*.R`, `09b_*.R` | Whitelist, label and messages come from `cwow_plot_functions.R` (`OARFISH_TRANSCRIPT_MAP`, `OARFISH_ISOMATCH_LABEL`, `OARFISH_REFERENCE_FILE`). Unset `CWOW_BUILD`: same values as before. |
+| `scripts/cwow_plot_functions.R` | Reads the workflow's outputs: per-donor discovery from `02_grandcanyon_discovery/validated/`, Oarfish from `09_oarfish_DTE_DTU/01_oarfish_quant/permissive/`, and the 09 transcript whitelist from the 07 candidate's `transcript_to_gene.tsv.gz`. |
+| `scripts/09_oarfish_DTE_DTU/09a_*.R`, `09b_*.R` | Whitelist, label and messages come from `cwow_plot_functions.R` (`OARFISH_TRANSCRIPT_MAP`, `OARFISH_ISOMATCH_LABEL`, `OARFISH_REFERENCE_FILE`). |
 | `scripts/07_reference_curation/08_BuildCandidates.py` | The chrY supplement table gets explicit columns. An empty supplement (expected with the chrY-PAR-masked XY genome) crashed with `AttributeError`; a non-empty one loads identically. |
 
 ## SLURM script → rule
@@ -76,7 +75,7 @@ validated. Rule graph: [rulegraph.svg](rulegraph.svg).
   * GENCODE release 38.
   * Step 01 and step 08 configs name the same genome and index files as `config.yaml`.
 * **Paths that name a genome** are refused when the genome is not the donor's: discovery folders, IsoQuant BAMs (`.XX` / `.XY`), STAR outputs (only `sr_source=realign` donors have a rule).
-* **Per-donor discovery** (`validate_discovery.py`), before a donor enters the build. It checks:
+* **Per-donor discovery** (`validate_discovery.py`), before a donor enters the merge. It checks:
   * the SQANTI3 version and the genome, annotation and junction file recorded in `qc_params`;
   * that the junction file is this donor's STAR output;
   * at least 1,000 models, and every model classified (rescued GENCODE references excepted);
@@ -84,12 +83,12 @@ validated. Rule graph: [rulegraph.svg](rulegraph.svg).
   * XX: no chrY models;
   * XY: no models in a chrY PAR, and at least one in distal chrY.
 
-* **Cohort gate**: `discovery_complete` needs all included donors to pass, in manifest order. The merge reads only the build's checked view.
+* **Cohort gate**: `discovery_complete` needs all included donors to pass, in manifest order. The merge reads only the checked view, `results/02_grandcanyon_discovery/validated/`.
 * **IsoQuant BAMs** are shared between builds. Their `align_stats.json` must name the donor's genome.
 
 ## Existing outputs: reused or rebuilt (2026-12-21)
 
-| Output | Status in build `chrYPARmasked_n276` |
+| Output | Status |
 |---|---|
 | Genomes; STAR indexes; GENCODE | Reused, read-only. |
 | minimap2 indexes, IsoQuant gene DB, junction BED; 07 evidence files | Reused. |
@@ -97,10 +96,10 @@ validated. Rule graph: [rulegraph.svg](rulegraph.svg).
 | IsoQuant alignments already made (XX / XY genomes) | Reused; the rest are aligned. |
 | Male (185) short reads | Aligned by step 01: BAMs in `starAligned_XY/`, junctions in `STAR_SJ/`. |
 | Male (185) GrandCanyon discovery | New Jetstream run; JSONs in `grandcanyon_jsons/`, results in `grandcanyon_results/`, next to the females'. |
-| Cohort outputs (04 merge onward) | Built in the `<build>/` subfolders. |
+| Cohort outputs (04 merge onward) | Built new in `results/<NN>_<step>/`. |
 
 ## Validation record
 
 All checks run with Snakemake 9.27.2 (env `snakemake_cwow`), `-n` only; nothing was submitted.
 
-* **2026-12-20**: lint (style notes only); no ambiguous rules, wildcard conflicts or cycles; corrupted copies of `samples.tsv` (duplicate donor, sex mismatch, exclusion without a reason, wrong SMRT-cell count, a male reusing an XX output) each failed with its own message; the JSON checker passed a correct JSON and failed on a wrong genome, a wrong junction file and a missing uBAM; R 09 build mode reads the workflow's outputs; the empty chrY supplement runs through `08_BuildCandidates.py`.
+* **2026-12-20**: lint (style notes only); no ambiguous rules, wildcard conflicts or cycles; corrupted copies of `samples.tsv` (duplicate donor, sex mismatch, exclusion without a reason, wrong SMRT-cell count, a male reusing an XX output) each failed with its own message; the JSON checker passed a correct JSON and failed on a wrong genome, a wrong junction file and a missing uBAM; R 09 reads the workflow's outputs; the empty chrY supplement runs through `08_BuildCandidates.py`.

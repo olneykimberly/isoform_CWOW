@@ -24,6 +24,8 @@ Per-donor processing sources (the only processing decisions recorded here; see R
                     grandcanyon_rerun    = new GrandCanyon (Jetstream) run, launched outside Snakemake
 Default (decision 2026-12-20): XX donors reuse existing outputs; XY donors are re-run with the
 chrY-PAR-masked genome (--xy-discovery chooses snakemake or grandcanyon_rerun).
+--all-from-raw: every donor starts from raw reads (sr_source=realign, discovery_source=--xy-discovery),
+nothing is reused; for a new site or a complete re-analysis.
 """
 import argparse
 import json
@@ -52,7 +54,10 @@ def main():
     p.add_argument("--sra-runs", required=True)
     p.add_argument("--json-dir", required=True, type=Path)
     p.add_argument("--long-read-bam-dir", required=True, type=Path)
-    p.add_argument("--xy-discovery", default="snakemake", choices=["snakemake", "grandcanyon_rerun"])
+    p.add_argument("--xy-discovery", default="snakemake", choices=["snakemake", "grandcanyon_rerun"],
+                   help="discovery source of XY donors (of every donor with --all-from-raw)")
+    p.add_argument("--all-from-raw", action="store_true",
+                   help="every donor: short reads downloaded and aligned (step 01) and discovery re-run; reuse nothing")
     p.add_argument("--expected-smrt-cells", type=int, default=2)
     p.add_argument("--samtools", default="samtools", help="reads the @RG of each uBAM")
     p.add_argument("--out-samples", required=True, type=Path)
@@ -124,6 +129,7 @@ def main():
               f"{cells.loc[cells.json_rgid_duplicated == 'yes', 'sample_id'].unique().tolist()}", file=sys.stderr)
 
     xx = c.sex == "Female"
+    reuse = xx & (not a.all_from_raw)            # donors whose existing (XX genome) outputs are reused
     s = pd.DataFrame({
         "sample_id": c.sample_id,
         "project_id": c.sample_id.str.split("-").str[0],
@@ -135,14 +141,15 @@ def main():
         "exclusion_reason": "",
         "sra_run": sra.loc[c.sample_id, "sra_run"].values,
         "n_smrt_cells": cells.groupby("sample_id").size().reindex(c.sample_id).values,
-        "sr_source": xx.map({True: "original", False: "realign"}),
-        "discovery_source": xx.map({True: "grandcanyon_existing", False: a.xy_discovery}),
+        "sr_source": reuse.map({True: "original", False: "realign"}),
+        "discovery_source": reuse.map({True: "grandcanyon_existing", False: a.xy_discovery}),
     })
     a.out_samples.parent.mkdir(parents=True, exist_ok=True)
     s.to_csv(a.out_samples, sep="\t", index=False)
     cells.to_csv(a.out_smrt_cells, sep="\t", index=False)
     print(f"{len(s)} donors ({s.sex.value_counts().to_dict()}), {len(cells)} SMRT-cell uBAMs; "
-          f"groups {s.group.value_counts().to_dict()}")
+          f"groups {s.group.value_counts().to_dict()}; sr_source {s.sr_source.value_counts().to_dict()}; "
+          f"discovery_source {s.discovery_source.value_counts().to_dict()}")
 
 
 if __name__ == "__main__":

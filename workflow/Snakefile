@@ -51,7 +51,7 @@ rule short_reads:
 
 
 rule discovery:
-    """Step 02: every donor's discovery, validated and linked into this build's view."""
+    """Step 02: every donor's discovery, validated and linked into the checked view."""
     input:
         rules.discovery_complete.output,
 

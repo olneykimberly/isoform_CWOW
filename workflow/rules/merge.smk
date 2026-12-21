@@ -1,7 +1,7 @@
 # Step 04: IsoMatch 0.6.2 merge of all donors' validated with_sr rescued GTFs, post-merge QC
 # (FL count matrix) and the cohort confidence filter. Commands are those of
-# scripts/04_isomatch_merge/0[1-5]_*.slurm; the scripts read this build's discovery view
-# (GC_RESULTS / GC_DIR) and write to results/04_isomatch_merge/<build>/ (ISO).
+# scripts/04_isomatch_merge/0[1-5]_*.slurm; the scripts read the checked discovery view
+# (GC_RESULTS / GC_DIR) and write to results/04_isomatch_merge/ (ISO).
 
 STEP04 = "scripts/04_isomatch_merge"
 MCFG = config["merge"]

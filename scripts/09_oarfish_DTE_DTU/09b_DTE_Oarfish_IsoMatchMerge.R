@@ -10,13 +10,13 @@
 # CURRENT merged GTF are used (older quants belong to a previous merge whose
 # ISOMT IDs denote different transcripts); see oarfish_quant_manifest().
 # Writes globally_retained_estimated_counts.rds, used by 09c (satuRn DTU).
-# Paths and cohort come from cwow_plot_functions.R. With CWOW_BUILD set, the quants
-# are the build's (each donor on its sex-matched index of the 07 candidate) and the
-# whitelist is the candidate's transcripts; absent transcripts count 0 (matrix below).
+# Paths and cohort come from cwow_plot_functions.R: each donor is quantified on its
+# sex-matched index of the 07 candidate, and the whitelist is the candidate's
+# transcripts; absent transcripts count 0 (matrix below).
 
 # ---------------------------- EDITABLE SETTINGS --------------------------
 source(here::here('scripts', 'cwow_plot_functions.R'))
-MAP_FILE <- OARFISH_TRANSCRIPT_MAP  # step 04 moderate set; in a build, the 07 candidate
+MAP_FILE <- OARFISH_TRANSCRIPT_MAP  # the 07 candidate's transcripts
 # Augmented metadata written by 06a
 METADATA_FILE <- file.path(COVARIATE_QC_DIR, paste0('06a_QC_technical_RIN_normalization_CCA_', RUN_TAG),
                            paste0('CWOW_n', EXPECTED_SAMPLES, '_DTE_metadata_RIN_SMRTcell_RGID_augmented.tsv'))
@@ -46,7 +46,7 @@ BP <- MulticoreParam(workers=as.integer(N_CPUS), progressbar=FALSE, stop.on.erro
 # Parallelization is applied to DESeq2 model fits, not the checkpointed results chunks.
 for (p in c(PREMERGE_DIR, MAP_FILE, METADATA_FILE))
   if (!file.exists(p)) stop('Missing input: ',p,
-    if (p==MAP_FILE) '\nRun the with_sr cohort confidence filter first (in a build: 07 build_candidates).' else
+    if (p==MAP_FILE) '\nRun the workflow through 07 build_candidates first.' else
     if (p==METADATA_FILE) '\nRun 06a_PreDTE_covariate_assessment.R first.' else '')
 OUT <- if (is.null(RESUME_SNAPSHOT_DIR)) file.path(OUT_ROOT, paste0('snapshot_', SNAPSHOT_LABEL)) else RESUME_SNAPSHOT_DIR
 if (is.null(RESUME_SNAPSHOT_DIR) && dir.exists(OUT)) stop('Snapshot output already exists: ',OUT)
@@ -374,7 +374,7 @@ run_all <- function() {
          file.path(OUT,'DTE_all_comparisons_summary.tsv'),sep='\t')
   writeLines(c('Oarfish IsoMatch merged reference (with_sr merge); moderate-confidence transcript whitelist',
                paste('Merged GTF:',MERGED_GTF),
-               paste('Oarfish reference:',OARFISH_ISOMATCH_REF,'; build:',if (nzchar(CWOW_BUILD)) CWOW_BUILD else 'none'),
+               paste('Oarfish reference:',OARFISH_ISOMATCH_REF),
                paste('Transcript whitelist:',MAP_FILE),
                paste('Snapshot samples:',m),
                paste('Filter: estimated counts >=',MIN_EST_COUNTS,'in >=',MIN_SAMPLES,'samples'),

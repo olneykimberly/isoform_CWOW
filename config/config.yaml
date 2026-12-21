@@ -4,12 +4,6 @@
 # scripts); changing one changes the analysis. scripts/cwow_config.sh holds the same site paths for
 # the stand-alone SLURM scripts.
 
-# ------------------------------------------------------------------ build
-# A build is one complete set of cohort-level outputs (merge -> reference -> quantification).
-# Cohort-level outputs go to results/NN_*/<build>/; per-donor outputs are shared between builds
-# because their path names the genome they were made with.
-build: chrYPARmasked_n276
-
 samples: config/samples.tsv          # one row per donor (workflow/scripts/make_sample_manifest.py)
 smrt_cells: config/smrt_cells.tsv    # one row per SMRT-cell uBAM (sequencing level)
 expected_smrt_cells_per_donor: 2
@@ -104,7 +98,7 @@ discovery:
 # ------------------------------------------------------------------ 04 merge (IsoMatch 0.6.2)
 merge:
   cohort_name: CWOWSamplesCohort       # 04_Scalable_PostMergeQC_with_sr.py expects this name
-  reference: XY                        # genome given to gffread/isomatch: the XY genome of this build
+  reference: XY                        # genome given to gffread/isomatch: the XY genome
   tss_wobble: 150
   tes_wobble: 150
   prefix: CWOW_with_sr_n276

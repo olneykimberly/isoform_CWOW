@@ -6,8 +6,8 @@
 STEP07 = "scripts/07_reference_curation"
 CCFG = config["curation"]
 PREFIX = CCFG["prefix"]
-EVID = CCFG["evidence_dir"]                       # shared by every build
-REF07 = f"{R07}/00_references"                    # build-specific references
+EVID = CCFG["evidence_dir"]                       # shared with the stand-alone scripts
+REF07 = f"{R07}/00_references"                    # references of this run
 SJ_DIR = f"{REF07}/short_read_junctions"
 COMBINED_SJ = f"{SJ_DIR}/CWOW_n{N_SAMPLES}_STAR_combined.SJ.out.tab"
 SJ_SUPPORT = f"{SJ_DIR}/CWOW_n{N_SAMPLES}_junction_donor_support.tsv.gz"
@@ -92,9 +92,9 @@ rule polyasite_bed:
         "python {STEP07}/00_reference_tools.py polyasite --atlas {input.atlas} --fai {input.fai} --out {output} > {log} 2>&1"
 
 
-# ------------------------------------------------------------------ 00b build-specific references
+# ------------------------------------------------------------------ 00b references of this run
 rule genome_report:
-    """07 00b: contigs and N fraction of the primary assembly vs this build's discovery genomes."""
+    """07 00b: contigs and N fraction of the primary assembly vs the discovery genomes."""
     input:
         primary=PRIMARY_FASTA,
         xy=SXC_FASTA["XY"],

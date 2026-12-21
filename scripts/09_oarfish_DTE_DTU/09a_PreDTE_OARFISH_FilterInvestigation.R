@@ -4,13 +4,13 @@
 # Cohort: the with_sr (n = 276) merge manifest. IsoMatch quant files must be
 # newer than the current merged GTF: ISOMT IDs are reused between merges but
 # denote different transcripts, so quants against an older merge are excluded.
-# Paths, cohort and plot style come from cwow_plot_functions.R. With CWOW_BUILD set,
-# the quants are the build's (sex-matched candidate indexes) and the whitelist is
-# the candidate's transcripts (OARFISH_TRANSCRIPT_MAP); see cwow_plot_functions.R.
+# Paths, cohort and plot style come from cwow_plot_functions.R: the quants are on each
+# donor's sex-matched index of the 07 candidate, and the whitelist is the candidate's
+# transcripts (OARFISH_TRANSCRIPT_MAP).
 
 # ----------------------------- USER SETTINGS -----------------------------
 source(here::here('scripts', 'cwow_plot_functions.R'))
-MODERATE_MAP <- OARFISH_TRANSCRIPT_MAP  # step 04 moderate set; in a build, the 07 candidate
+MODERATE_MAP <- OARFISH_TRANSCRIPT_MAP  # the 07 candidate's transcripts
 OUT <- file.path(DTE_DTU_DIR, paste0('09a_Oarfish_Filter_Sensitivity_', RUN_TAG))
 QUANT_REFERENCES <- setNames(c(OARFISH_ISOMATCH_REF, OARFISH_GENCODE_REF),
                              c(OARFISH_ISOMATCH_LABEL, 'GENCODE_v38'))
