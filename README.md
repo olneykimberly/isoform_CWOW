@@ -6,6 +6,7 @@ This repository holds the scripts for characterizing full-length transcript isof
 
 The workflow:
 
+0. obtain raw short-read and long-read RNA-seq data from the same individuals; n = 276;
 1. align each samples reads and turn into transcript models;
 2. merges them into one cohort catalog;
 3. filters the catalog by cohort  transcript structure;
@@ -24,12 +25,12 @@ Each step has its own README with run commands, inputs and outputs; this file is
 
    | Group | Criteria |
    |---|---|
-   | CONTROL | — |
-   | AD | — |
+   | CONTROL | Braak NFT ≤ 3 and Thal amyloid < 2 |
+   | AD | Braak ≥ 4 and Thal ≥ 3 |
    | LBD_S | LBD, Braak NFT ≤ 3 and Thal amyloid < 2 |
    | LBD_AS | LBD, Braak ≤ 3 and Thal ≥ 3 |
    | LBD_ATS | LBD, Braak ≥ 4 and Thal ≥ 3 |
-   | excluded | pathological aging (PA) and LBD cases fitting none of the above |
+   | excluded | pathological aging (PA) amyloid only and LBD cases fitting none of the above |
 
 4. **Replacements:** samples whose TGen re-measured RIN was < 4.5 were replaced by individuals with RIN 4.7–5.6 that met the same group rules.
 5. **Long-read inclusion:** two Kinnex SMRT-cell BAMs per individual and complete SQANTI3 `with_sr` outputs. **All 276 individuals pass; none were excluded** (`results/03_premerge_qc/03b_cohort_demographics_n276/CWOW_excluded_samples.csv` is empty).
