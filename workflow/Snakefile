@@ -45,9 +45,11 @@ rule references:
 
 
 rule short_reads:
-    """Step 01: re-align the sr_source=realign donors; manifest of every donor's STAR BAM / SJ file."""
+    """Step 01: download + trim every donor (trimmed FASTQ kept); STAR re-align only the
+    sr_source=realign donors; manifests of every donor's STAR BAM / SJ file and trimmed FASTQ."""
     input:
         rules.sr_manifest.output,
+        rules.sr_trimmed.output,
 
 
 rule discovery:

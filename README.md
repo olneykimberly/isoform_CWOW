@@ -38,7 +38,7 @@ Snakemake workflow, [workflow/Snakefile](workflow/Snakefile). It uses the step s
 | Managed by Snakemake | Stand-alone (run by hand, as before) |
 |---|---|
 | reference checks; minimap2 / IsoQuant indexes; XX and XY genome and STAR indexes | 03, 05, 06 QC and covariate R scripts |
-| 01 download + STAR alignment of `sr_source=realign` individuals; short-read manifest | 01  |
+| 01 download + trim of every individual (trimmed FASTQ kept); STAR alignment of `sr_source=realign` individuals only; short-read BAM and trimmed-FASTQ manifests | 01  |
 | 02 GrandCanyon JSONs for each individual sample (written and checked), per-individual validation| launching the GrandCanyon run on Jetstream (`discovery_source=grandcanyon_rerun`) |
 | 04 merge individual GTFs, post-merge QC, confidence filter | 07 figures (04, 12) and the Oarfish pilot (10–12) |
 | 07 evidence, junctions, PAR resolution, scenarios, cohort SQANTI3, filter, candidates | 08 pilot set |
@@ -122,7 +122,7 @@ The step number is the same in `scripts/` and `results/`.
 | Step | Stage | Scripts | Results / outputs | What it does |
 |---|---|---|---|---|
 | 00 | references | [00_reference_genome](scripts/00_reference_genome/README.md) | `GRCH38_DIR` (shared) | sex-specific GRCh38 genomes (XX chrY-masked; XY chrY-PAR-masked) |
-| 01 | short-read input | [01_short_read_alignment](scripts/01_short_read_alignment/README.md) | `BULKRNA_DIR/realign_XY`, `starAligned_XY`; `STAR_SJ/` | SRA download; bbduk → STAR → Picard against the sex-matched genome |
+| 01 | short-read input | [01_short_read_alignment](scripts/01_short_read_alignment/README.md) | `BULKRNA_DIR/realign_XY`, `starAligned_XY`; `STAR_SJ/` | SRA download; bbduk for every individual (trimmed FASTQ kept); STAR → Picard against the sex-matched genome for the re-aligned males |
 | 02 | **before merge**: discovery | [02_grandcanyon_discovery](scripts/02_grandcanyon_discovery/README.md) | `results/02_grandcanyon_discovery/` | per-individual GrandCanyon: Iso-Seq cluster/collapse, SQANTI3 with short-read junctions, filter and rescue |
 | 03 | before merge: QC | [03_premerge_qc](scripts/03_premerge_qc/README.md) | `results/03_premerge_qc/` | per-individual SQANTI3 summaries; cohort description |
 | 04 | **GTF merge** | [04_isomatch_merge](scripts/04_isomatch_merge/README.md) | `results/04_isomatch_merge/` | IsoMatch merge of 276 GTFs → 7.88 M models; FL count matrix; cohort confidence scenarios |

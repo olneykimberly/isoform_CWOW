@@ -30,10 +30,11 @@ Rule graph: [rulegraph.svg](rulegraph.svg).
 | Existing script | Rule(s) | Notes |
 |---|---|---|
 | 00 `make_GRCh38_YPARmasked_XY.slurm` | `xy_parmasked_genome` | Only if `build_shared_references: true`. The script runs unchanged. |
-| 01 `01_PrepareSamples.py` | `sr_individuals`, `sr_samples` | individuals with `sr_source=realign`. |
+| 01 `01_PrepareSamples.py` | `sr_donors`, `sr_samples` | Every included individual: `sr_source=realign` rows first (their task ids are unchanged), then the trim-only ones. |
 | 01 `02_BuildSTARIndex.slurm` | `star_index` | Only if `build_shared_references: true`. |
 | 01 `03_DownloadSRA.slurm` | `sr_download` | Run unchanged, with sra-tools from `workflow/envs/sra_tools.yaml`; raw FASTQ are `temp()` because the script deletes them. |
-| 01 `04_TrimAlign.slurm` | `sr_trim_align` | Run unchanged. |
+| 01 `04_TrimAlign.slurm` | `sr_trim_align` | Run unchanged; `sr_source=realign` individuals only (XY males). |
+| 01 `04a_Trim.slurm` | `sr_trim`, `sr_trimmed` | bbduk only, same command and parameters as `04_TrimAlign.slurm`, for `sr_source=original` individuals (XX females, original alignment kept). Trimmed FASTQ of every individual are kept (never `temp()`); `sr_trimmed` lists them in `results/01_short_read_alignment/donor_trimmed_fastq.tsv` (input for later short-read transcript quantification). |
 | 02 GrandCanyon tasks: `copy_ubams`, `pbindex`, `cluster2`, `pbmm2`, `collapse`, `sqanti3` | `disc_stage_reads`, `disc_cluster2`, `disc_pbmm2`, `disc_collapse`, `disc_sqanti3` | Same commands and tool builds. uBAMs are linked, not copied. |
 | 02 `01_create_grandcanyon_jsons.py` | `grandcanyon_rerun_inputs`, `grandcanyon_rerun_jsons`, `grandcanyon_rerun_pending` | Only for `discovery_source=grandcanyon_rerun`  Runs after step 01. `check_grandcanyon_jsons.py` compares every JSON with the manifest: uBAMs, genome, GTF, junction file, results folder, isoform tasks. Jetstream is launched by hand (`curl`, see the master README). |
 | 02 `02_check_SQANTI3_with_sr_completion.R` | `validate_discovery`, `discovery_complete` | Stricter checks (genome, junctions, chrY). The completion table is written in the same layout. |

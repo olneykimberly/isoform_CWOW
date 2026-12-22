@@ -38,6 +38,7 @@ resources:
 set-threads:
   star_index: 16
   sr_trim_align: 16
+  sr_trim: 8
   minimap2_index: 8
   isoquant_genedb: 8
   disc_cluster2: 20            # GrandCanyon --num-threads 20
@@ -59,6 +60,7 @@ set-resources:
   star_index: {mem_mb: 96000, runtime: 480}
   sr_download: {cpus_per_task: 8, mem_mb: 16000, runtime: 240, sra_download: 1}
   sr_trim_align: {mem_mb: 64000, runtime: 1440, star_align: 1}
+  sr_trim: {cpus_per_task: 8, mem_mb: 16000, runtime: 240}
   minimap2_index: {mem_mb: 48000, runtime: 240}
   isoquant_genedb: {mem_mb: 48000, runtime: 240}
   junction_bed: {mem_mb: 8000, runtime: 30}                          # est.

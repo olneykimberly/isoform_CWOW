@@ -7,7 +7,7 @@
 
 Two downstream inputs come from these alignments: the STAR splice junctions (SQANTI3 junction support, and IsoQuant correction) and the gene counts.
 
-**Which individuals.** Males are aligned here to the XY genome and females to an XX genome (see [../00_reference_genome](../00_reference_genome/README.md)). `SET=all` reproduces it, for example on a new system.
+**Which individuals.** Males are aligned here to the XY genome and females to an XX genome (see [../00_reference_genome](../00_reference_genome/README.md)). `SET=all` reproduces it, for example on a new system. In the Snakemake workflow, every individual is downloaded and trimmed with the same bbduk parameters, and the trimmed FASTQ are kept for short-read transcript quantification. 
 
 **Depends on:** 00 (genomes). The individual table is `references/cwow_reference_curation/short_read_junctions/individual_SJ_files.tsv` (sample_id, sex, original SJ file → NPID). The same SRA runs are listed in [metadata/CWOW_n276_short_read_SRA_runs.tsv](../../metadata/CWOW_n276_short_read_SRA_runs.tsv).
 
@@ -46,6 +46,7 @@ All settings are in `config.sh`, which sources `../cwow_config.sh`. `SET=all` co
 | `02_BuildSTARIndex.slurm` | 1 job, 16 CPU, 96 GB | STAR index of the XY chrY-PAR-masked genome (`GENOME=XX`: the XX chrY-masked genome) |
 | `03_DownloadSRA.slurm` | array, 8 CPU, 16 GB | `.sra` from NCBI's AWS copy (`SRA_URL`, about 40 MB/s; ENA's HTTPS server gave < 1 MB/s and dropped connections) → `vdb-validate` → `fasterq-dump --split-files`; spots must equal the run's `sra_read_pairs`; gzipped with `pigz`. Needs sra-tools (`ENV_SRA`). |
 | `04_TrimAlign.slurm` | array, 16 CPU, 64 GB | bbduk → STAR (sex-matched index) → Picard → index; moves the SJ.out.tab to `STAR_SJ/`. Fails unless STAR input pairs = trimmed pairs and primary BAM records = 2 × pairs. |
+| `04a_Trim.slurm` | array, 8 CPU, 16 GB | bbduk only (the trim block of `04_TrimAlign.slurm`, same files and `.done` marker), for individuals not re-aligned; fails unless both trimmed mates have the same read count. |
 | `05_Summarize.slurm` → `05_Summarize.py` | 1 job | per-individual summary (mapping, chrX/chrY region counts, chrY gene counts) and the manifest of all 276 individuals' STAR BAM and SJ files |
 
 ```bash
