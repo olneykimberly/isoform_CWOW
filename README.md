@@ -16,6 +16,26 @@ The workflow:
 Each step has its own README with run commands, inputs and outputs; this file is the overview.
 
 ---
+## Cohort and inclusion criteria
+
+1. **Source:** CWOW individuals with SNP-array genotypes (`metadata_n580.tsv`) and neuropathology scores.
+2. **RIN ≥ 5.6** (original RIN).
+3. **Groups:**
+
+   | Group | Criteria |
+   |---|---|
+   | CONTROL | — |
+   | AD | — |
+   | LBD_S | LBD, Braak NFT ≤ 3 and Thal amyloid < 2 |
+   | LBD_AS | LBD, Braak ≤ 3 and Thal ≥ 3 |
+   | LBD_ATS | LBD, Braak ≥ 4 and Thal ≥ 3 |
+   | excluded | pathological aging (PA) and LBD cases fitting none of the above |
+
+4. **Replacements:** samples whose TGen re-measured RIN was < 4.5 were replaced by individuals with RIN 4.7–5.6 that met the same group rules.
+5. **Long-read inclusion:** two Kinnex SMRT-cell BAMs per individual and complete SQANTI3 `with_sr` outputs. **All 276 individuals pass; none were excluded** (`results/03_premerge_qc/03b_cohort_demographics_n276/CWOW_excluded_samples.csv` is empty).
+6. **Sex:** taken from the cohort sheet. It was confirmed from the short-read data and the SNP array, and it matches the SRA sample title for every individual.
+
+Final groups: CONTROL 39, AD 27, LBD_S 61, LBD_AS 65, LBD_ATS 84 (91 F, 185 M), all independent individuals.
 
 ## Running it on another system
 
@@ -35,7 +55,7 @@ Snakemake workflow, [workflow/Snakefile](workflow/Snakefile). It uses the step s
 
 ### What the workflow manages
 
-| Managed by Snakemake | Stand-alone (run by hand, as before) |
+| Managed by Snakemake | QC checks and plots run in R |
 |---|---|
 | reference checks; minimap2 / IsoQuant indexes; XX and XY genome and STAR indexes | 03, 05, 06 QC and covariate R scripts |
 | 01 download + trim of every individual (trimmed FASTQ kept); STAR alignment of `sr_source=realign` individuals only; short-read BAM and trimmed-FASTQ manifests | 01  |
@@ -119,20 +139,20 @@ The Snakemake process submits every rule as its own SLURM job.
 
 The step number is the same in `scripts/` and `results/`.
 
-| Step | Stage | Scripts | Results / outputs | What it does |
-|---|---|---|---|---|
-| 00 | references | [00_reference_genome](scripts/00_reference_genome/README.md) | `GRCH38_DIR` (shared) | sex-specific GRCh38 genomes (XX chrY-masked; XY chrY-PAR-masked) |
-| 01 | short-read input | [01_short_read_alignment](scripts/01_short_read_alignment/README.md) | `BULKRNA_DIR/realign_XY`, `starAligned_XY`; `STAR_SJ/` | SRA download; bbduk for every individual (trimmed FASTQ kept); STAR → Picard against the sex-matched genome for the re-aligned males |
-| 02 | **before merge**: discovery | [02_grandcanyon_discovery](scripts/02_grandcanyon_discovery/README.md) | `results/02_grandcanyon_discovery/` | per-individual GrandCanyon: Iso-Seq cluster/collapse, SQANTI3 with short-read junctions, filter and rescue |
-| 03 | before merge: QC | [03_premerge_qc](scripts/03_premerge_qc/README.md) | `results/03_premerge_qc/` | per-individual SQANTI3 summaries; cohort description |
-| 04 | **GTF merge** | [04_isomatch_merge](scripts/04_isomatch_merge/README.md) | `results/04_isomatch_merge/` | IsoMatch merge of 276 GTFs → 7.88 M models; FL count matrix; cohort confidence scenarios |
-| 05 | after merge: QC | [05_postmerge_qc](scripts/05_postmerge_qc/README.md) | `results/05_postmerge_qc/` | GTF/count audits, FL reconciliation, structural categories |
-| 06 | after merge: pre-curation covariates / filters | [06_covariate_and_filter_qc](scripts/06_covariate_and_filter_qc/README.md) | `results/06_covariate_and_filter_qc/` | augmented donor metadata (used by 07–09); pre-curation RIN, PCA/CCA, SMRT-run confounding, filter sensitivity on the FL counts |
-| 07 | **transcript filtering** → reference | [07_reference_curation](scripts/07_reference_curation/README.md) | `results/07_reference_curation/`, `references/cwow_reference_curation/` | chrY PAR resolution, fl3_s3, cohort SQANTI3, structural filter → 697,452-transcript reference with XX/XY Oarfish indexes; Oarfish pilot |
-| 08 | validation arm | [08_isoquant_discovery](scripts/08_isoquant_discovery/README.md) | `results/08_isoquant_discovery/` | independent IsoQuant discovery; cross-validation of novel isoforms |
-| 09 | **quantification**: DTE / DTU | [09_oarfish_DTE_DTU](scripts/09_oarfish_DTE_DTU/README.md) | `results/09_oarfish_DTE_DTU/` | Oarfish filter sensitivity, post-quantification covariate / design check (09a2), DESeq2 DTE, satuRn DTU |
-| 10 | downstream | [10_annotation](scripts/10_annotation/README.md) | inside the 09 outputs | structural and GENCODE annotation of results |
-| 11 | downstream | [11_figures](scripts/11_figures/README.md) | inside the 09 outputs | figures |
+| Step | Stage | Scripts | Results / outputs; What it does |
+|---|---|---|---|
+| 00 | references | [00_reference_genome](scripts/00_reference_genome/README.md) | `GRCH38_DIR` (shared); sex-specific GRCh38 genomes (XX chrY-masked; XY chrY-PAR-masked) |
+| 01 | short-read input | [01_short_read_alignment](scripts/01_short_read_alignment/README.md) | `BULKRNA_DIR/realign_XY`, `starAligned_XY`; `STAR_SJ/`;  SRA download; bbduk for every individual (trimmed FASTQ kept); STAR → Picard against the sex-matched genome for the re-aligned males |
+| 02 | **before merge**: discovery | [02_grandcanyon_discovery](scripts/02_grandcanyon_discovery/README.md) | `results/02_grandcanyon_discovery/`; per-individual GrandCanyon: Iso-Seq cluster/collapse, SQANTI3 with short-read junctions, filter and rescue |
+| 03 | before merge: QC | [03_premerge_qc](scripts/03_premerge_qc/README.md) | `results/03_premerge_qc/`; per-individual SQANTI3 summaries; cohort description |
+| 04 | **GTF merge** | [04_isomatch_merge](scripts/04_isomatch_merge/README.md) | `results/04_isomatch_merge/`; IsoMatch merge of 276 GTFs → 7.88 M models; FL count matrix; cohort confidence scenarios |
+| 05 | after merge: QC | [05_postmerge_qc](scripts/05_postmerge_qc/README.md) | `results/05_postmerge_qc/`; GTF/count audits, FL reconciliation, structural categories |
+| 06 | after merge: pre-curation covariates / filters | [06_covariate_and_filter_qc](scripts/06_covariate_and_filter_qc/README.md) | `results/06_covariate_and_filter_qc/`; augmented donor metadata (used by 07–09); pre-curation RIN, PCA/CCA, SMRT-run confounding, filter sensitivity on the FL counts |
+| 07 | **transcript filtering** → reference | [07_reference_curation](scripts/07_reference_curation/README.md) | `results/07_reference_curation/`, `references/cwow_reference_curation/`; chrY PAR resolution, fl3_s3, cohort SQANTI3, structural filter → 697,452-transcript reference with XX/XY Oarfish indexes; Oarfish pilot |
+| 08 | validation arm | [08_isoquant_discovery](scripts/08_isoquant_discovery/README.md) | `results/08_isoquant_discovery/`; independent IsoQuant discovery; cross-validation of novel isoforms |
+| 09 | **quantification**: DTE / DTU | [09_oarfish_DTE_DTU](scripts/09_oarfish_DTE_DTU/README.md) | `results/09_oarfish_DTE_DTU/`;  Oarfish filter sensitivity, post-quantification covariate / design check (09a2), DESeq2 DTE, satuRn DTU |
+| 10 | downstream | [10_annotation](scripts/10_annotation/README.md) | inside the 09 outputs; structural and GENCODE annotation of results |
+| 11 | downstream | [11_figures](scripts/11_figures/README.md) | inside the 09 outputs; figures |
 
 ```
 PacBio Kinnex FLNC reads (2 SMRT cells / individual)       short-read RNA-seq (SRA PRJNA1023207)
@@ -164,26 +184,6 @@ full-cohort Oarfish → 09a2 design check → 09 DTE / DTU → 10 annotation →
 | Final | curated reference | `results/07_reference_curation/05_candidates_v1.1/permissive/` |
 | Final | DTE / DTU results, annotation, figures | `results/09_oarfish_DTE_DTU/` |
 
-## Cohort and inclusion criteria
-
-1. **Source:** CWOW individuals with SNP-array genotypes (`metadata_n580.tsv`) and neuropathology scores.
-2. **RIN ≥ 5.6** (original RIN).
-3. **Groups:**
-
-   | Group | Criteria |
-   |---|---|
-   | CONTROL | — |
-   | AD | — |
-   | LBD_S | LBD, Braak NFT ≤ 3 and Thal amyloid < 2 |
-   | LBD_AS | LBD, Braak ≤ 3 and Thal ≥ 3 |
-   | LBD_ATS | LBD, Braak ≥ 4 and Thal ≥ 3 |
-   | excluded | pathological aging (PA) and LBD cases fitting none of the above |
-
-4. **Replacements:** samples whose TGen re-measured RIN was < 4.5 were replaced by individuals with RIN 4.7–5.6 that met the same group rules.
-5. **Long-read inclusion:** two Kinnex SMRT-cell BAMs per individual and complete SQANTI3 `with_sr` outputs. **All 276 individuals pass; none were excluded** (`results/03_premerge_qc/03b_cohort_demographics_n276/CWOW_excluded_samples.csv` is empty).
-6. **Sex:** taken from the cohort sheet. It was confirmed from the short-read data and the SNP array, and it matches the SRA sample title for every individual.
-
-Final groups: CONTROL 39, AD 27, LBD_S 61, LBD_AS 65, LBD_ATS 84 (91 F, 185 M), all independent individuals.
 
 ## Short-read RNA-seq: obtaining the data for all 276 individuals
 
