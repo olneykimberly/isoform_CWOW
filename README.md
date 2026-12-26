@@ -120,10 +120,14 @@ The Snakemake process submits every rule as its own SLURM job.
   * `discovery_source=snakemake`: discovery runs inside the workflow, with the GrandCanyon commands and containers. Add `--sdm conda apptainer`.
   * `discovery_source=grandcanyon_rerun`: discovery runs on TGen Jetstream, in three steps:
     1. `sbatch workflow/run_snakemake.slurm grandcanyon_rerun_jsons` runs step 01 and writes one checked JSON per individual to `results/02_grandcanyon_discovery/grandcanyon_jsons/` (check table: `results/02_grandcanyon_discovery/grandcanyon_rerun/jsons_check.tsv`).
-    2. Submit the JSONs to Jetstream Centro, one test individual first:
+    2. Run each rerun JSON with the local Jetstream (conda env `jetstream_v1.7.4`, pipeline `grandcanyon@1.0.0.dev` in `~/.config/jetstream` searchpath), one test individual first. Each project folder is `grandcanyon_results/<project>/<project>`, the layout of the earlier runs. Pass the JSON again with `-C` to `jetstream pipelines`: Jetstream 1.7.4 lets the pipeline's default constants override the project's, so without it the run uses TGen's default genome and GTF (check the rendered commands with `-m`). `grandcanyon_jsons/` also holds the `grandcanyon_existing` individuals' JSONs, so loop over the check table, not `*.json`. The Jetstream controller runs for days, so submit it as a SLURM job:
        ```bash
-       for f in results/02_grandcanyon_discovery/grandcanyon_jsons/*.json; do
-         curl --request POST --header "Content-type: application/json" -d @$f http://jetstream-centro.ad.tgen.org:9000/api/v1/new-run/
+       conda activate jetstream_v1.7.4
+       awk -F'\t' 'NR>1 && $3=="pass" {print $2}' results/02_grandcanyon_discovery/grandcanyon_rerun/jsons_check.tsv |
+       while read -r f; do
+         J=$PWD/$f; p=$(basename "$f" .json); P=$PWD/results/02_grandcanyon_discovery/grandcanyon_results/$p/$p
+         [[ -d $P/jetstream ]] || jetstream init "$P" -C "$J"
+         sbatch -J "gc_$p" -c 2 --mem=8G -t 7-00:00:00 -o "$P/log.out" --wrap "source /tgen_labs/jfryer/kolney/tools/miniconda3/etc/profile.d/conda.sh && conda activate jetstream_v1.7.4 && cd $P && jetstream pipelines grandcanyon@1.0.0.dev -p . -C $J"
        done
        ```
        Results go to `results/02_grandcanyon_discovery/grandcanyon_results/<project>/`. Project == individual 

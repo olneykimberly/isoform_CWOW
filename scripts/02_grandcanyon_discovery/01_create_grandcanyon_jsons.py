@@ -358,8 +358,14 @@ def build_command(
     ]
 
     if sj_tab is not None:
+        # GrandCanyon reads external_data[<sample name>], not the project name (keyed by project,
+        # the SJ file is silently ignored). The sample name is what fastq_to_json.py sets as
+        # sampleName (-snf 1-2): the first two "_" fields of the uBAM name, e.g. CWOW_NA99187-LBD-S.
+        names = {"_".join(b.name.split("_")[:2]) for b in bams}
+        if len(names) != 1:
+            raise ValueError(f"{cohort_id}: uBAMs name more than one sample: {sorted(names)}")
         external = {
-            sample: {
+            names.pop(): {
                 "sj_tab": str(sj_tab)
             }
         }

@@ -38,7 +38,13 @@ def check(row, json_dir):
     want["reference_fasta"] = (g.get("reference_fasta"), row.reference_fasta, real)
     want["reference_fasta_no_alt"] = (g.get("reference_fasta_no_alt"), row.reference_fasta, real)
     want["gtf"] = (g.get("gtf"), row.gtf, real)
-    want["sj_tab"] = (d.get("external_data", {}).get(row.project_id, {}).get("sj_tab"), row.sj_tab, real)
+    # GrandCanyon looks the SJ file up by sample name (dataFiles sampleName), not by project
+    names = {x.get("sampleName") for x in d.get("dataFiles", [])}
+    if names != {row.sample_id}:
+        err.append(f"dataFiles sampleName: {sorted(map(str, names))}, expected {row.sample_id!r}")
+    if set(d.get("external_data", {})) - {row.sample_id}:
+        err.append(f"external_data keys {sorted(d['external_data'])}: GrandCanyon only reads {row.sample_id!r}")
+    want["sj_tab"] = (d.get("external_data", {}).get(row.sample_id, {}).get("sj_tab"), row.sj_tab, real)
     for k, (got, exp, norm) in want.items():
         if got is None or norm(got) != norm(exp):
             err.append(f"{k}: {got!r}, expected {norm(exp)!r}")

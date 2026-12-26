@@ -28,6 +28,7 @@ The run "with short-read support" (`with_sr`) is used throughout.
 |---|---|
 | `01_create_grandcanyon_jsons.py` (+ `fastq_to_json.py`, `grandcanyon_template.json`) | For each individual: reads sex from the cohort sheet, finds its two `*.hifi.u.bam`, picks the XX or XY genome, adds the individual's STAR `SJ.out.tab`, and writes `<project>.json`. `--dry-run` writes the JSONs only; `--submit` submits to Jetstream. |
 | *(Jetstream)* | runs GrandCanyon per individual; results go to `GC_RESULTS/<project>/` |
+| `run_grandcanyon_jetstream.sh` | runs the rerun (XY) individuals with the local Jetstream (`jetstream_v1.7.4`, `grandcanyon@1.0.0.dev`) as a SLURM array, 20 controllers at a time; skips individuals that already have the `with_sr` rescued GTF, so re-running it resumes failures. Needs the SQANTI3 container as a local `.sif` in `pipeline.yaml`. |
 | `02_check_SQANTI3_with_sr_completion.R` | checks that every individual has the `with_sr` rescued GTF and classification |
 | `03_check_SMRTcell_read_groups.sh` | lists the BAM read groups (SMRT cells) of each individual's alignments |
 
